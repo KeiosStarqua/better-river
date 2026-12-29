@@ -841,7 +841,13 @@ impl LiveRoom {
             // No local identity: nobody on screen is "you".
             None => 0,
         };
-        let unread = self.unread(&shown, me);
+        let read_to = self.read_to(&shown);
+        let unread = read_to.as_ref().map_or(0, |r| {
+            shown[r.shown..]
+                .iter()
+                .filter(|m| Some(m.message.author) != me)
+                .count()
+        });
         let description = state
             .configuration
             .configuration
@@ -897,6 +903,14 @@ impl LiveRoom {
             me: me_id,
             me_full_id: me.map_or(0, |me| me.0.0),
             unread,
+            read_to,
+            deleted: state
+                .recent_messages
+                .actions_state
+                .deleted
+                .iter()
+                .map(message_key)
+                .collect(),
             send_block: None,
             rejoin: None,
             not_member: false,
@@ -964,7 +978,8 @@ impl LiveRoom {
             usage: Usage {
                 members: self.stored.room_state.members.members.len(),
                 bans: self.stored.room_state.bans.0.len(),
-                messages: self.stored.room_state.recent_messages.messages.len(),
+                // Shown against `max_recent_messages`, which does not count events.
+                messages: self.stored.room_state.recent_messages.non_event_count(),
             },
             secret_version: self.stored.room_state.secrets.current_version,
             name_source: self.unseal(&config.display.name).unwrap_or_default(),
@@ -993,18 +1008,22 @@ impl LiveRoom {
         }
     }
 
-    /// Messages from others after the last one this user read, as the web UI counts them.
-    fn unread(&self, shown: &[&AuthorizedMessageV1], me: Option<RiverMemberId>) -> usize {
-        let Some(last) = &self.stored.last_read_message_id else {
-            return 0;
-        };
-        let Some(pos) = shown.iter().position(|m| m.id() == *last) else {
-            return 0;
-        };
-        shown[pos + 1..]
+    /// The last message this user read and how many of `shown` are up to it, by the web UI's rule
+    /// (`unread_candidate_messages` in `ui/src/components/app/document_title.rs`): it is looked
+    /// for among all the room's messages, where a deleted one keeps its place, and one the room
+    /// has dropped leaves everything unread, because what the room still holds is newer.
+    fn read_to(&self, shown: &[&AuthorizedMessageV1]) -> Option<model::ReadTo> {
+        let last = self.stored.last_read_message_id.as_ref()?;
+        let all = &self.stored.room_state.recent_messages.messages;
+        let up_to: std::collections::HashSet<RiverMessageId> = all
             .iter()
-            .filter(|m| Some(m.message.author) != me)
-            .count()
+            .position(|m| m.id() == *last)
+            .map(|at| all[..=at].iter().map(|m| m.id()).collect())
+            .unwrap_or_default();
+        Some(model::ReadTo {
+            key: message_key(last),
+            shown: shown.iter().take_while(|m| up_to.contains(&m.id())).count(),
+        })
     }
 
     /// [`NameTags`] for this room's current members, keyed by full member id.
@@ -1018,6 +1037,22 @@ impl LiveRoom {
         NameTags::new(
             names.iter().map(|(id, n)| (*id, n.as_deref())),
             crate::chat::name_tags::member_id_text,
+        )
+    }
+
+    /// Whether the user may not choose `candidate` as their nickname here, because another
+    /// current member uses that name.
+    pub(super) fn nickname_refused(&self, candidate: &str) -> bool {
+        let owner = RiverMemberId::from(&self.stored.owner_vk);
+        let me = self
+            .stored
+            .self_verifying_key()
+            .map(|vk| RiverMemberId::from(&vk));
+        let names = self.current_names(owner, me, &self.newcomers());
+        crate::chat::name_tags::nickname_refused(
+            candidate,
+            me.map(|id| id.0.0),
+            names.iter().map(|(id, n)| (*id, n.as_deref())),
         )
     }
 

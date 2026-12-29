@@ -97,6 +97,8 @@ type RiverTestHooks = {
   retargetPolicy(kind: "open" | "hard" | "full", bits: number, epoch: number): boolean;
   // The owner of that open room bans the key the join in progress uses (a provisional ban). False if none.
   banJoiner(kind: "open" | "hard" | "full"): boolean;
+  // The owner of that open room, shown in the viewer, takes the nickname `name`. False if none is viewed.
+  renameViewedOwner(kind: "open" | "hard" | "full", name: string): boolean;
   // The room prunes the current room's open-admission member (entry, messages, member_info). `forget` also forgets the proof held this session, as a reload does.
   pruneJoiner(forget: boolean): boolean;
   // While true the join's solver does no work, so cancel and ban tests do not race a lucky proof.
@@ -196,6 +198,10 @@ type RiverTestHooks = {
   sendDmToPeer(peerIndex: 0 | 1, text: string): Promise<string>;
   // How long a mouse click on the room description waits before toggling.
   setDescriptionClickWaitMs(ms: number): void;
+  // A message from "Test Sender A" that @mentions the user arrives in the named room, open or not.
+  deliverMention(room: string, text: string): void;
+  // `count` messages "<text> NN" from the same sender arrive in the named room, open or not.
+  deliverToRoom(room: string, count: number, text: string): void;
   // Message group renders since the last call (the count restarts at 0).
   takeMessageGroupRenders(): number;
   // Invite-via-DM sends wait before signing until releaseInviteSends.

@@ -50,6 +50,7 @@ pub(crate) mod markdown;
 pub mod member_list;
 mod member_modal;
 mod mention;
+pub mod mentions;
 mod message_copy;
 pub mod model;
 pub(crate) mod name_tags;
@@ -228,6 +229,9 @@ pub struct Form {
     pub from_discover: Option<String>,
     /// In-app resolution state for a pasted 16-byte short room handle (`?room=<handle>`).
     pub short_resolve: Option<(crate::short_handle::ShortHandle, ShortLinkState)>,
+    /// The join dialog asks only for another nickname, for this join ([`WorkView::id`]): the
+    /// room was read, and a member of it uses the one given ([`WorkState::NameTaken`]).
+    pub rejoin: Option<u64>,
 }
 
 /// In-app lookup status for a 16-byte short room handle in the join dialog.
@@ -298,6 +302,7 @@ impl Default for Form {
             decoded_room: None,
             from_discover: None,
             short_resolve: None,
+            rejoin: None,
         }
     }
 }
@@ -556,8 +561,17 @@ pub struct Chat {
     flash: Option<search::Flash>,
     /// A drag that began on a reply's strip travelled past a click.
     reply_dragged: bool,
-    /// Whether the unread and mentions overview is open ([`overview`]).
+    /// Whether the inbox is open ([`overview`]).
     pub overview: bool,
+    /// The inbox's tab.
+    pub overview_tab: overview::Tab,
+    /// The mention shown whole in the inbox (room and message key), since its room no longer
+    /// holds it.
+    overview_expanded: Option<(String, String)>,
+    /// The composer had the keyboard when the inbox opened: closing it gives it back.
+    overview_restore: bool,
+    /// The Mentions & Replies log, kept across restarts ([`mentions`]).
+    pub inbox: mentions::InboxLog,
     /// A message to scroll to once the room it is in is on screen.
     reveal: Option<overview::Reveal>,
     /// Each room's scroll offset when it was left away from its end, and the one being restored.
@@ -862,10 +876,17 @@ impl Chat {
         let Some(newest) = room.messages.iter().rev().find(|m| m.pending.is_none()) else {
             return;
         };
-        if self.read_sent.get(&room.key) == Some(&newest.key) {
+        let (room_key, up_to) = (room.key.clone(), newest.key.clone());
+        self.report_read_to(room_key, up_to);
+    }
+
+    /// Tell the node the room keyed `room_key` is read up to its message `up_to`, unless that was
+    /// the last thing it was told.
+    fn report_read_to(&mut self, room_key: String, up_to: String) {
+        if !matches!(self.source, Source::Node(_)) || self.read_sent.get(&room_key) == Some(&up_to)
+        {
             return;
         }
-        let (room_key, up_to) = (room.key.clone(), newest.key.clone());
         self.read_sent.insert(room_key.clone(), up_to.clone());
         // Not something the user asked for: it goes beside `outgoing`, not in it.
         let command = Command {
@@ -1017,6 +1038,10 @@ impl Chat {
             flash: None,
             reply_dragged: false,
             overview: false,
+            overview_tab: Default::default(),
+            overview_expanded: None,
+            overview_restore: false,
+            inbox: Default::default(),
             reveal: None,
             scroll_memory: Default::default(),
             reply_notices: Default::default(),
@@ -1239,8 +1264,7 @@ impl Chat {
     /// message time (local minutes since 1970-01-01), which also sets today.
     ///
     /// A room's unread count comes from the node until the room is opened here; after that it
-    /// counts from where it was read on this device, since this app does not write the read
-    /// position back yet.
+    /// counts from where it was read on this device, which the node may not have heard yet.
     pub fn show_node_rooms(
         &mut self,
         mut rooms: Vec<Room>,
@@ -1278,6 +1302,10 @@ impl Chat {
                 room.unread = mark.unread(room);
             }
         }
+        if self.full_list {
+            self.inbox.settle_leaving(&rooms);
+        }
+        self.inbox.scan(&self.rooms, &rooms, now);
         let first = !self.node_rooms_shown && !rooms.is_empty();
         self.reads_held = true;
         self.set_rooms(rooms);
@@ -1784,6 +1812,7 @@ impl Chat {
             self.settings.in_section,
             self.dnd.settings.schedule.is_some(),
             self.overview,
+            self.overview_tab == overview::Tab::Mentions,
             self.discover.open,
             self.shortcuts_open,
             self.link_menu.is_some(),
@@ -2348,14 +2377,16 @@ impl Chat {
     }
 
     /// Why the nickname typed can't be saved, as the field is typed in: too long for the room,
-    /// or characters that don't show. Nothing typed is not a problem yet, only on Save.
+    /// characters that don't show, or a name another current member uses. Nothing typed is not a
+    /// problem yet, only on Save.
     pub fn nickname_problem(&self) -> Option<String> {
         let typed = self.nickname.text.trim();
-        let limit = self.room()?.nickname_limit;
+        let room = self.room()?;
         if typed.is_empty() {
             return None;
         }
-        crate::rooms::outbox::nickname_refusal_in(typed, limit)
+        crate::rooms::outbox::nickname_refusal_in(typed, room.nickname_limit)
+            .or_else(|| name_tags::rename_refusal(typed, room))
     }
 
     /// Save the nickname typed as yours. What can't be used is said in the dialog, which stays
@@ -2381,7 +2412,8 @@ impl Chat {
             return;
         }
         let typed = self.nickname.text.trim().to_owned();
-        let refusal = crate::rooms::outbox::nickname_refusal_in(&typed, room.nickname_limit);
+        let refusal = crate::rooms::outbox::nickname_refusal_in(&typed, room.nickname_limit)
+            .or_else(|| name_tags::rename_refusal(&typed, room));
         let key = room.key.clone();
         let me = room.me;
         // The name is compared as it is shown (the web UI's sanitiser, which also collapses
@@ -2507,6 +2539,7 @@ impl Chat {
         }
         self.close_discover();
         self.close_switcher();
+        self.overview_restore = false;
         self.close_overview();
         self.close_shortcuts();
         self.close_dialog();
@@ -2813,6 +2846,16 @@ impl Chat {
     /// Join the room the pasted invite code or link invites to; or, for a room the user is in
     /// already, open it.
     pub fn submit_join(&mut self) {
+        if let Some(id) = self.form.rejoin {
+            let nickname = self.form.nickname.text.trim().to_owned();
+            if let Some(why) = crate::rooms::create::join_refusal(&nickname) {
+                self.form.error = Some(why);
+                return;
+            }
+            self.close_dialog();
+            self.emit(String::new(), Action::JoinAs { id, nickname });
+            return;
+        }
         let invitation = match crate::rooms::create::decode_invitation(&self.form.code.text) {
             Ok(i) => i,
             Err(why) => {
@@ -2913,8 +2956,43 @@ impl Chat {
                 }
             }
         }
+        // A join whose name is taken goes back to the name prompt, once each time it is refused
+        // and not over a dialog that is open; its row offers the prompt as well.
+        let refused = |w: &WorkView| matches!(w.state, WorkState::NameTaken { .. });
+        let newly = work
+            .iter()
+            .find(|w| refused(w) && !self.work.iter().any(|old| old.id == w.id && refused(old)))
+            .map(|w| w.id);
         self.work = work;
+        if let Some(id) = self.form.rejoin
+            && !self.work.iter().any(|w| w.id == id && refused(w))
+        {
+            self.close_dialog();
+        }
+        if let Some(id) = newly
+            && self.form.open.is_none()
+        {
+            self.ask_join_name(id);
+        }
         self.check_join_names();
+    }
+
+    /// Ask for another nickname for the join `id`, whose nickname a member of the room uses.
+    pub fn ask_join_name(&mut self, id: u64) {
+        let Some(nickname) = self.work.iter().find_map(|w| match &w.state {
+            WorkState::NameTaken { nickname, .. } if w.id == id => Some(nickname.clone()),
+            _ => None,
+        }) else {
+            return;
+        };
+        self.open_dialog(DialogKind::Join);
+        if self.form.open != Some(DialogKind::Join) {
+            return;
+        }
+        self.form.rejoin = Some(id);
+        self.form.code.focused = false;
+        self.form.nickname.replace_text(&nickname);
+        self.form.nickname.focused = true;
     }
 
     pub fn retry_work(&mut self, id: u64) {

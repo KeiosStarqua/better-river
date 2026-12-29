@@ -47,8 +47,8 @@
 //!   waiting), with your deputy grants carried over (#410). It rides the same queue, in order
 //!   with messages. A newer change replaces one never sent. A member the room removed for
 //!   inactivity is told to send a message first: the room drops them again in the same apply,
-//!   along with a record sent with their re-adding. The web UI does not compare the name with
-//!   other members' (it warns readers), and neither does this.
+//!   along with a record sent with their re-adding. A name another current
+//!   member uses is refused, as in the web UI ([`LiveRoom::nickname_refused`]).
 //!
 //! - **The room's details.** A new signed `configuration` (`Action::SetRoomDetails`), as the web
 //!   UI's room details dialog builds it (`edit_room_modal::submit_config_edit`): the held configuration
@@ -223,6 +223,12 @@ pub enum Action {
         room: VerifyingKey,
         nickname: Option<String>,
     },
+    /// Go on with the join `id` as `nickname`: a member of the room uses the nickname it had
+    /// ([`super::work::WorkState::NameTaken`]). `room` is empty.
+    JoinAs {
+        id: u64,
+        nickname: String,
+    },
     /// Try a failed create or join again ([`super::work`]). `room` is empty.
     RetryWork {
         id: u64,
@@ -396,6 +402,11 @@ impl std::fmt::Debug for Action {
             Action::JoinByLink { room, .. } => f
                 .debug_struct("JoinByLink")
                 .field("room", room)
+                .field("nickname", &"<hidden>")
+                .finish(),
+            Action::JoinAs { id, .. } => f
+                .debug_struct("JoinAs")
+                .field("id", id)
                 .field("nickname", &"<hidden>")
                 .finish(),
             Action::RetryWork { id } => f.debug_struct("RetryWork").field("id", id).finish(),
@@ -735,6 +746,7 @@ impl Action {
             Action::CreateRoom { .. }
                 | Action::Join { .. }
                 | Action::JoinByLink { .. }
+                | Action::JoinAs { .. }
                 | Action::RetryWork { .. }
                 | Action::DismissWork { .. }
                 | Action::SetNotificationMode { .. }
@@ -1228,6 +1240,12 @@ pub fn nickname_refusal_in(nickname: &str, max_nickname_size: usize) -> Option<S
     river_core::room_state::member_info::nickname_refusal(nickname.len(), &config)
 }
 
+/// Why `nickname` can't be yours in `room`, when another current member uses it.
+fn taken(room: &LiveRoom, nickname: &str) -> Option<String> {
+    room.nickname_refused(nickname)
+        .then(|| crate::chat::name_tags::NAME_TAKEN_REFUSAL.to_owned())
+}
+
 /// What you changed in your own `member_info` record: only the fields that changed. The record
 /// holds a nickname and your deputy grants, and republishing replaces all of it, so a change to
 /// one carries the other over from what the room holds (or, while an earlier change is on its
@@ -1457,7 +1475,10 @@ fn record_parts(
                 .configuration
                 .configuration
                 .max_nickname_size;
-            if let Some(why) = nickname_refusal_in(nickname, max) {
+            // The name is checked again each time the record is made, so also when another
+            // member took it while this waited or before it is tried again.
+            if let Some(why) = nickname_refusal_in(nickname, max).or_else(|| taken(room, nickname))
+            {
                 return Err(why);
             }
             if room.is_private() {
@@ -2094,10 +2115,16 @@ fn why_not_kept(room: &LiveRoom, messages: &[AuthorizedMessageV1]) -> String {
         return KEY_NOT_HERE.into();
     }
     let keeps = state.configuration.configuration.max_recent_messages;
-    let held = &state.recent_messages.messages;
-    if held.len() >= keeps
+    // Events have a window of their own, so only the other messages fill this one.
+    let held = state
+        .recent_messages
+        .messages
+        .iter()
+        .filter(|m| !m.message.content.is_event());
+    if held.clone().count() >= keeps
         && messages.iter().any(|m| {
-            held.first()
+            held.clone()
+                .next()
                 .is_none_or(|o| m.message.time <= o.message.time)
         })
     {
@@ -3669,7 +3696,7 @@ impl Outbox {
                 .configuration
                 .configuration
                 .max_nickname_size;
-            return match nickname_refusal_in(&nickname, max) {
+            return match nickname_refusal_in(&nickname, max).or_else(|| taken(room, &nickname)) {
                 Some(why) => Err((NICKNAME_LABEL, why)),
                 None => Ok(Intent::Record(RecordEdit::nickname(nickname))),
             };
@@ -3797,6 +3824,7 @@ impl Outbox {
             | Action::CreateRoom { .. }
             | Action::Join { .. }
             | Action::JoinByLink { .. }
+            | Action::JoinAs { .. }
             | Action::RetryWork { .. }
             | Action::DismissWork { .. }
             | Action::SetNotificationMode { .. }
@@ -5223,8 +5251,8 @@ fn own_records_in(
     let mut key_indices = std::collections::HashMap::new();
     for (idx, m) in mine.into_iter().enumerate() {
         let id = m.id();
-        // Events (`join_event`, etc.) count toward the author's cap like actions,
-        // but are not visible text messages and must not trigger eviction warnings.
+        // An event (`join_event`, etc.) is not a visible text message and must not
+        // trigger eviction warnings. The room keeps none by a newcomer.
         let visible = !m.message.content.is_action()
             && !m.message.content.is_event()
             && !messages.is_deleted(&id);
@@ -5254,8 +5282,9 @@ pub fn own_eviction(room: &LiveRoom) -> Option<crate::chat::model::NewcomerEvict
 }
 
 /// The viewer's own records in `room`, oldest first by the room's order, each `true` for a
-/// visible text message and `false` for any other record (a reaction, an edit, a delete, an
-/// event, a message already deleted). The room counts every record toward a newcomer's allowance.
+/// visible text message and `false` for any other record (a reaction, an edit, a delete, a
+/// message already deleted). The room counts every record but an event (it keeps none by a
+/// newcomer) toward a newcomer's allowance.
 pub fn own_records(room: &LiveRoom) -> Vec<bool> {
     let Some(vk) = room.stored.self_verifying_key() else {
         return Vec::new();

@@ -312,6 +312,37 @@ fn unread_counts_others_messages_after_the_last_read() {
     assert_eq!(LiveRoom::new(stored).view(&minutes).unread, 1);
 }
 
+/// The web UI's rule: what is after the last message read is unread, wherever that message went.
+#[test]
+fn the_read_position_holds_when_its_message_is_deleted_or_rolls_out() {
+    let f = Fixture::new();
+    let say = |at, text: &str| f.message(&f.owner, at, RoomMessageBody::public(text.into()));
+    let sent = [say(100, "one"), say(200, "two"), say(300, "three")];
+    let mut state = f.private_state();
+    state.recent_messages.messages = sent.to_vec();
+    let mut stored = f.stored(state);
+    let view = |stored: &StoredRoom| {
+        let room = LiveRoom::new(stored.clone()).view(&minutes);
+        (room.unread, room.read_to.map(|r| r.shown))
+    };
+    assert_eq!(view(&stored), (0, None), "never read: no position");
+    stored.last_read_message_id = Some(sent[1].id());
+    assert_eq!(view(&stored), (1, Some(2)));
+
+    let mut deleted = stored.clone();
+    let recent = &mut deleted.room_state.recent_messages;
+    recent
+        .messages
+        .push(f.message(&f.owner, 400, RoomMessageBody::delete(sent[1].id())));
+    recent.rebuild_actions_state();
+    let room = LiveRoom::new(deleted.clone()).view(&minutes);
+    assert_eq!(room.messages.len(), 2, "the deleted one is not shown");
+    assert_eq!(view(&deleted), (1, Some(1)), "but keeps its place");
+
+    stored.room_state.recent_messages.messages.drain(..2);
+    assert_eq!(view(&stored), (1, Some(0)), "what is left is newer");
+}
+
 #[test]
 fn a_room_without_a_local_identity_shows_nobody_as_you() {
     let f = Fixture::new();
@@ -972,6 +1003,19 @@ fn a_join_event_is_a_line_between_the_messages_not_a_message() {
     assert_eq!(join.names, ["Mia"]);
     assert_eq!(join.before, 1, "after the first message, before the reply");
     assert_eq!(join.line().0, "Mia joined");
+}
+
+/// The room details show the messages held against `max_recent_messages`, which does not count
+/// join events: they have a window of their own.
+#[test]
+fn join_events_are_not_counted_as_messages_held() {
+    let f = Fixture::new();
+    let held = |joins| {
+        let room = LiveRoom::new(f.stored(with_joins(&f, joins)));
+        room.view(&minutes).details.usage.messages
+    };
+    assert_eq!(held(&[]), 4);
+    assert_eq!(held(&[(0, &f.me, 90), (1, &f.owner, 150)]), 4);
 }
 
 #[test]

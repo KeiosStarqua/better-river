@@ -1385,11 +1385,14 @@ mod tests {
 
     fn state_with(mode: PrivacyMode) -> ChatRoomStateV1 {
         let sk = SigningKey::from_bytes(&[7u8; 32]);
-        let mut config = Configuration::default();
-        config.privacy_mode = mode;
-        let mut state = ChatRoomStateV1::default();
-        state.configuration = AuthorizedConfigurationV1::new(config, &sk);
-        state
+        let config = Configuration {
+            privacy_mode: mode,
+            ..Default::default()
+        };
+        ChatRoomStateV1 {
+            configuration: AuthorizedConfigurationV1::new(config, &sk),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -2269,14 +2272,19 @@ mod tests {
         // listed: response_handler.rs, which restores the saved selection at
         // startup and leaves a room opened by link on screen; public_join.rs,
         // whose `submit` closes the viewer; and this file's own redirect.
-        // Only get_response.rs calls `close_now()` directly because its
-        // callers are already inside `defer()`; event handlers must use
-        // `close()`.
+        // Only get_response.rs and mentions_inbox.rs call `close_now()`
+        // directly, because they are already inside `defer()`; event handlers
+        // must use `close()`.
         for (rel, selections, close_call) in [
             ("components/room_list.rs", 1, "public_room::close()"),
             ("components/app/notifications.rs", 2, "public_room::close()"),
             (
                 "components/app/freenet_api/response_handler/get_response.rs",
+                1,
+                "public_room::close_now()",
+            ),
+            (
+                "components/mentions_inbox.rs",
                 1,
                 "public_room::close_now()",
             ),

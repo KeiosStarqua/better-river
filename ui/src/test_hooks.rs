@@ -479,6 +479,33 @@ pub fn install_test_hooks() {
         .into_js_value(),
     );
 
+    // The viewed fixture room's owner takes the nickname `name`, as if learned
+    // from the network.
+    set_hook(
+        "renameViewedOwner",
+        Closure::<dyn FnMut(String, String) -> bool>::new(move |kind: String, name: String| {
+            use river_core::room_state::member::MemberId;
+            use river_core::room_state::member_info::{AuthorizedMemberInfo, MemberInfo};
+            let Some(owner_sk) = crate::example_data::fixture_owner_sk(&kind) else {
+                return false;
+            };
+            let owner = MemberId::from(&owner_sk.verifying_key());
+            crate::public_room::edit_viewed_state(move |state| {
+                let version = state
+                    .member_info
+                    .canonical(owner)
+                    .map_or(1, |i| i.member_info.version + 1);
+                let records = &mut state.member_info.member_info;
+                records.retain(|i| i.member_info.member_id != owner);
+                records.push(AuthorizedMemberInfo::new_with_member_key(
+                    MemberInfo::new_public(owner, version, name),
+                    &owner_sk,
+                ));
+            })
+        })
+        .into_js_value(),
+    );
+
     // `count` messages "<text> NN" from the fixture room's owner arrive in the
     // viewed room's state, as if learned from the network.
     set_hook(
@@ -499,10 +526,7 @@ pub fn install_test_hooks() {
                             now + std::time::Duration::from_millis(u64::from(i)),
                         ));
                     }
-                    // A full window drops its oldest messages as new ones arrive.
-                    let max = state.configuration.configuration.max_recent_messages;
-                    let extra = state.recent_messages.messages.len().saturating_sub(max);
-                    state.recent_messages.messages.drain(..extra);
+                    prune_to_cap(state);
                 })
             },
         )
@@ -1293,7 +1317,7 @@ pub fn install_test_hooks() {
                     let mut appended = false;
                     with_current_room_mut(|room, room_key| {
                         push_test_message(room, room_key, text, Delivery::Append);
-                        prune_to_cap(room);
+                        prune_to_cap(&mut room.room_state);
                         appended = true;
                     });
                     if appended {
@@ -1450,6 +1474,75 @@ pub fn install_test_hooks() {
         .into_js_value(),
     );
 
+    // A message from Test Sender A that @mentions the user arrives in the room
+    // named `room`, open or not.
+    set_hook(
+        "deliverMention",
+        Closure::<dyn FnMut(String, String)>::new(move |room_name: String, text: String| {
+            crate::util::defer(move || {
+                ROOMS.with_mut(|rooms| {
+                    let Some((room_key, room)) = rooms
+                        .map
+                        .iter_mut()
+                        .find(|(_, room)| room.display_name() == room_name)
+                    else {
+                        wasm_bindgen::throw_str("deliverMention: no such room");
+                    };
+                    let me = room
+                        .self_member_id()
+                        .expect("example rooms have an identity");
+                    let sk = SigningKey::from_bytes(&[0x5A; 32]);
+                    admit_with_nickname(room, room_key, &sk, "Test Sender A");
+                    let token = river_core::mention::encode_mention(me, "You");
+                    let message = signed_message(
+                        room_key,
+                        &sk,
+                        RoomMessageBody::public(format!("{token} {text}")),
+                        crate::util::get_current_system_time(),
+                    );
+                    room.room_state.recent_messages.messages.push(message);
+                    prune_to_cap(&mut room.room_state);
+                });
+            });
+        })
+        .into_js_value(),
+    );
+
+    // `count` messages "<text> NN" from Test Sender A arrive, in one mutation,
+    // in the room named `room`, open or not.
+    set_hook(
+        "deliverToRoom",
+        Closure::<dyn FnMut(String, u32, String)>::new(
+            move |room_name: String, count: u32, text: String| {
+                crate::util::defer(move || {
+                    ROOMS.with_mut(|rooms| {
+                        let Some((room_key, room)) = rooms
+                            .map
+                            .iter_mut()
+                            .find(|(_, room)| room.display_name() == room_name)
+                        else {
+                            wasm_bindgen::throw_str("deliverToRoom: no such room");
+                        };
+                        let sk = SigningKey::from_bytes(&[0x5A; 32]);
+                        admit_with_nickname(room, room_key, &sk, "Test Sender A");
+                        let now = crate::util::get_current_system_time();
+                        for i in 0..count {
+                            let message = signed_message(
+                                room_key,
+                                &sk,
+                                RoomMessageBody::public(format!("{text} {i:02}")),
+                                now + std::time::Duration::from_millis(u64::from(i) + 1),
+                            );
+                            room.room_state.recent_messages.messages.push(message);
+                        }
+                        prune_to_cap(&mut room.room_state);
+                    });
+                });
+            },
+        )
+        .into_js_value(),
+    );
+
     set_hook(
         "insertMessageBeforeLast",
         Closure::<dyn FnMut(String)>::new(move |text: String| {
@@ -1556,7 +1649,7 @@ pub fn install_test_hooks() {
                             Delivery::Append,
                         );
                     }
-                    prune_to_cap(room);
+                    prune_to_cap(&mut room.room_state);
                 });
             });
         })
@@ -3085,26 +3178,32 @@ fn deliver_timed(sk: &SigningKey, nickname: &str, messages: Vec<TimedMessage>) {
             .recent_messages
             .messages
             .extend(signed.into_iter().map(|(message, _)| message));
-        prune_to_cap(room);
+        prune_to_cap(&mut room.room_state);
     });
 }
 
-/// What a real arrival does once the room is at `max_recent_messages`: drain
-/// the oldest. Mirrors the room's `post_apply_cleanup` message cap
-/// (common/src/room_state.rs) — without this, the hooks grow the
-/// message list unboundedly and the at-cap index-shift path (#505)
-/// is unreachable from the browser suite.
-fn prune_to_cap(room: &mut RoomData) {
-    let max = room
-        .room_state
-        .configuration
-        .configuration
-        .max_recent_messages;
-    let messages = &mut room.room_state.recent_messages.messages;
-    if messages.len() > max {
-        let excess = messages.len() - max;
-        messages.drain(0..excess);
-    }
+/// What a real arrival does once the room is at `max_recent_messages`: drop
+/// the oldest of its kind (join events have a window of their own). Mirrors the
+/// room's `post_apply_cleanup` message caps (common/src/room_state.rs).
+/// Without this, the hooks grow the message list unboundedly and the at-cap
+/// index-shift path (#505) is unreachable from the browser suite.
+fn prune_to_cap(state: &mut river_core::room_state::ChatRoomStateV1) {
+    let max = state.configuration.configuration.max_recent_messages;
+    let non_events = state.recent_messages.non_event_count();
+    let messages = &mut state.recent_messages.messages;
+    let mut extra = non_events.saturating_sub(max);
+    let mut extra_events = (messages.len() - non_events)
+        .saturating_sub(river_core::room_state::message::max_recent_events(max));
+    messages.retain(|m| {
+        let extra = if m.message.content.is_event() {
+            &mut extra_events
+        } else {
+            &mut extra
+        };
+        let keep = *extra == 0;
+        *extra = extra.saturating_sub(1);
+        keep
+    });
 }
 
 /// Run `f` on the current room in ONE `ROOMS` mutation. It writes `ROOMS`, so
@@ -3198,7 +3297,7 @@ fn deliver(messages: impl IntoIterator<Item = (String, Delivery)>) {
         for (text, delivery) in messages {
             push_test_message(room, room_key, text, delivery);
         }
-        prune_to_cap(room);
+        prune_to_cap(&mut room.room_state);
     });
 }
 
