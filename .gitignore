@@ -47,6 +47,7 @@ ui/tests/playwright.local.config.ts
 
 # Node modules (Playwright tests, Tailwind build)
 node_modules
+.turbo/
 
 # Playwright test results
 ui/tests/test-results/
