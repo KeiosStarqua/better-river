@@ -11,8 +11,8 @@ export function PendingInvitationCard({ invitation }: { invitation: Invitation }
   const store = useAppStore()
   const navigate = useNavigate()
 
-  function handleAccept() {
-    const roomId = store.acceptInvitation(invitation.id)
+  async function handleAccept() {
+    const roomId = await store.acceptInvitation(invitation.id)
     if (!roomId) return
     store.selectRoom(roomId)
     store.setMobileView('chat')

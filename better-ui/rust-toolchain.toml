@@ -1,0 +1,5 @@
+[toolchain]
+# No channel: use rustup's default stable toolchain (same as the repo root).
+# The browser bridge does not define any Freenet contract/delegate keys.
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]

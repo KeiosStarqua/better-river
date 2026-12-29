@@ -2,31 +2,39 @@
 
 ## Purpose
 
-Turborepo + pnpm workspace for the TanStack Start (React + Vite + Tailwind v4) rewrite of Better River's UI. Currently a complete interactive frontend over a local mock store (no Freenet WASM/delegate integration yet). The Dioxus `ui/` client is frozen: never edit `ui/` source; all UI work happens here.
+Turborepo + pnpm workspace for the TanStack Start (React + Vite + Tailwind v4) rewrite of Better River's UI. The app talks to the local Freenet node through a browser WASM bridge over `river-core` and `freenet-stdlib`; contract/delegate logic comes from the committed `ui/public/contracts/*.wasm` bytes. The Dioxus `ui/` client is frozen: never edit `ui/` source; all UI work happens here.
 
 ## Ownership
 
 - `apps/web` — TanStack Start app (file-based routes in `src/routes/`, generated `src/routeTree.gen.ts`):
-  - `/` redirects to `/room/freenet-official`
+  - `/` opens the first joined room (or an empty-state with create/join actions)
   - `/room/$roomId` — conversation view (header, message list, composer, reactions, markdown)
   - `/dm/$memberId` — encrypted direct-message thread view
   - `/discover` — public room discovery/search/join
   - `/invites` — pending/history invitations + invite code form
   - `/settings` — profile, appearance, notifications, privacy, network, about
-  - `src/lib/{types,mock-data,store,format}` — mock domain data, React context store (all actions), formatting/avatar helpers
+  - `src/lib/{types,store,format}` — UI domain types (re-exporting shared ones from `@better-river/client`), React context store over bridge snapshots, formatting/avatar helpers (mock fixtures removed)
   - `src/components/{layout,conversation,members,rooms,discover,invites,settings,modals}` — feature components; `modals/modal-host.tsx` renders all global modals from store `ui` state
+- `packages/client` — `@better-river/client` TypeScript SDK (`src/client.ts`, `transport.ts`, `types.ts`): owns `loadBridge()` lifecycle (`initFreenet`), node WebSocket URL/proxy endpoint (incl. dev contract-origin host and `VITE_FREENET_WS_URL`), `readSnapshot`, `connectToNode`, `bridgeApi`, and shared domain/bridge types. App code imports Freenet access from this package only.
+- `packages/bridge` — `@better-river/bridge` Rust/WASM package:
+  - `src/lib.rs`, `src/private.rs` — `wasm_bindgen` API over `river-core` and `freenet-stdlib`; embeds `ui/public/contracts/room_contract.wasm` + `chat_delegate.wasm`
+  - `index.ts` — single-flight `loadBridge()` loader returning the wasm-bindgen bindings
+  - `pkg/` — generated wasm-bindgen output; **gitignored, never commit or edit**
+  - `build.sh` / `package.json` — `build` uses wasm-pack when present, else `cargo build --target wasm32-unknown-unknown` + `wasm-bindgen`
 - `packages/ui` — `@better-river/ui` shared component package:
   - shadcn/ui components (Radix `radix-nova` style, `iconLibrary: phosphor`) in `src/components/<name>.tsx`, e.g. `@better-river/ui/components/button`
   - Arc UI components (`@uiarc/*`) in `src/components/arc/<name>/<name>.tsx` (+ CSS modules), e.g. `@better-river/ui/components/arc/status-dot/status-dot`
   - River + shadcn design tokens, Arc foundation CSS, Lato font, prose styles in `src/styles/globals.css` (imported by `apps/web/src/styles.css`); import path `@better-river/ui/styles/globals.css`
   - `src/lib/utils.ts` (`cn`) and `src/env.d.ts` (CSS module declarations)
-- Root: `package.json` (turbo scripts), `pnpm-workspace.yaml`, `turbo.json`.
+- Root: `package.json` (turbo scripts), `pnpm-workspace.yaml`, `turbo.json`, `Cargo.toml`/`Cargo.lock`/`rust-toolchain.toml` (Rust workspace with member `packages/bridge`).
 
 ## Local Contracts
 
 - Package manager is **pnpm** only (`pnpm install`, `pnpm --filter @better-river/web add ...`); no `package-lock.json` / npm installs.
+- Build lifecycle is automatic: workspace deps chain `@better-river/web` → `@better-river/client` → `@better-river/bridge`; `turbo` `build`/`dev`/`typecheck` depend on `^build`, and root `pnpm typecheck` runs `build:bridge` first. `packages/bridge/pkg/` is generated and gitignored, so a clean checkout must build the bridge (`pnpm build`, `pnpm typecheck`, or `pnpm dev` do it) — never commit `pkg/` or `target/`.
+- Bridge Rust builds use the repo-local workspace (`better-ui/Cargo.toml`), `wasm32-unknown-unknown` target from `rust-toolchain.toml`, and embed committed `ui/public/contracts/*.wasm`. Never run `cargo make build`/`sync-wasm` here; every persistent package install follows Home Manager.
 - Add shadcn/Arc components through the CLI from `packages/ui`: `cd packages/ui && pnpm dlx shadcn@latest add <name>` or `@uiarc/<name>`. Keep `components.json` style `radix-nova` (Arc UI requires Radix, not Base UI), `iconLibrary: phosphor`. Re-running `@uiarc` items with `--overwrite` after changing style avoids Base UI `render` props.
-- App import aliases: `#/` and `@/` both map to `apps/web/src` (Vite `resolve.alias` in `apps/web/vite.config.ts`; TS paths in `apps/web/tsconfig.json`). Use `#/lib/...`, `#/components/...`; cross-package imports `@better-river/ui/components/...` (no extension) and `@better-river/ui/lib/utils`.
+- App import aliases: `#/` and `@/` both map to `apps/web/src` (Vite `resolve.alias` in `apps/web/vite.config.ts`; TS paths in `apps/web/tsconfig.json`). Use `#/lib/...`, `#/components/...`; cross-package imports `@better-river/ui/components/...` (no extension), `@better-river/ui/lib/utils`, and `@better-river/client` (no extension).
 - Icons in app code: `@phosphor-icons/react` only. Arc components vendored internally use `@hugeicons/*`; do not import lucide-react.
 - River tokens available as Tailwind utilities: `bg-bg`, `bg-panel`, `bg-rail`, `bg-surface`, `bg-surface-hover`, `bg-accent-soft`, `bg-row-hover`, `bg-row-self`, `text-text`, `text-text-muted`, `text-text-secondary`, `text-link`, `text-danger-text`, `border-border`, etc. Dark mode is class `.dark` on `<html>` (store theme effect + root init script using `localStorage.theme`).
 - State lives in `useAppStore()` (`#/lib/store`); routes sync selection via `selectRoom`/`selectDm`. Global modals open via `store.updateUi({ ... })`: `createRoomOpen`, `joinWithCodeOpen`, `editRoomId`, `notificationRoomId`, `memberInfoOpen` → `memberInfoId`, `inviteMemberOpen`, `switchIdentityOpen`, `receiveInvitation`.
@@ -37,12 +45,16 @@ Turborepo + pnpm workspace for the TanStack Start (React + Vite + Tailwind v4) r
 
 - Keep routing file-based under `apps/web/src/routes/`; add routes as files.
 - Shared reusable components go in `packages/ui/src`; feature components stay in `apps/web/src/components/<feature>/`.
-- Root Better River rules still apply: do not touch `contracts/`, `delegates/`, `common/`, or committed WASMs. This app currently uses mock data only; real Freenet integration (WASM/delegate/contract) is future work.
+- Keep Freenet/WASM calls in `packages/client` (typed SDK) and Rust protocol/crypto work in `packages/bridge`; `apps/web` stays UI only. When changing `packages/bridge/src/lib.rs` or `packages/client/src/*`, rebuild the bridge (`pnpm build:bridge`) and re-run `pnpm typecheck`.
+- Root Better River rules still apply: do not touch `contracts/`, `delegates/`, `common/`, or committed WASMs. `packages/bridge` only consumes the committed WASMs; UI-only Better River changes never re-key rooms.
 
 ## Verification
 
-- `pnpm typecheck` and `pnpm build` from `better-ui/` (both verified 2026-12-29).
-- `pnpm dev` serves web on port 3000; routes `/room/freenet-official`, `/dm/alice`, `/discover`, `/invites`, `/settings` verified via headless Chromium (no console errors; send message, create room, discover join, accept invite, theme toggle, DM send, member modal, mobile layout checked).
+- `pnpm typecheck` and `pnpm build` from `better-ui/` (last verified 2026-12-29 after the bridge/client package split).
+- `pnpm dev` serves web on port 3000; proxy `/v1` → local node `127.0.0.1:7509` (dev only). Dev overrides: `VITE_FREENET_WS_URL` (or `window.__FREENET_WS_URL__`) selects the node WS endpoint; on a dev origin `window.__FREENET_AUTH_TOKEN__` (a shell-page token minted for the Better River contract) is appended as `authToken` because an unauthenticated WS gets no delegate message origin. `DEV_CONTRACT_HOST` in `packages/client/src/transport.ts` is the contract-origin fallback.
+- Freenet-connected verification (headless Chromium against the local node, 2026-12-29): Better River origin loads its real rooms/messages/members (Freenet room, 253 rendered messages, Connected pill); creating rooms (invite-only, open-admission, private, optional max members), sending messages (public + private), reload persistence, creating an invite link/code, accepting it from another origin (`/invites?invitation=…`), and receiving the live join UpdateNotification in the creator's tab all work. Writes were tested on a separate website origin's delegate storage so Better River's real rooms were not polluted.
+- Not connected yet (UI shows empty state/toast): direct messages (`/dm/$memberId`), public room discovery/join (`/discover`), room discovery index. Mention search and notifications remain local-only. Editing room privacy mode is not wired (admission/max-members/name/description are owner-signed and published); topic stays local. Settings profile rename edits the per-room nickname via the chat delegate.
+- Bridge build needs `wasm32-unknown-unknown` (declared in `rust-toolchain.toml`); `wasm-pack` is optional (falls back to `cargo` + `wasm-bindgen`).
 
 ## Child DOX Index
 

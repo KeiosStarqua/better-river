@@ -1,0 +1,47 @@
+[package]
+name = "better-river-bridge"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "=0.4.80"
+js-sys = "=0.3.107"
+web-sys = { version = "=0.3.107", features = [
+    "BinaryType",
+    "CloseEvent",
+    "ErrorEvent",
+    "Location",
+    "MessageEvent",
+    "WebSocket",
+    "Window",
+    "console",
+] }
+freenet-stdlib = { version = "=0.12.2", features = ["net"] }
+river-core = { path = "../../../common", features = [
+    "ecies",
+    "ecies-client",
+    "ecies-randomized",
+    "pq-kem",
+    "pq-kem-randomized",
+    "migration",
+    "mentions",
+    "own-purges",
+    "admission",
+    "stored-rooms",
+    "invitation",
+] }
+freenet-scaffold = "0.2.2"
+serde = { version = "1.0.130", features = ["derive"] }
+serde_json = "1.0"
+ciborium = "0.2.2"
+ed25519-dalek = { version = "2.1.1", default-features = false, features = ["alloc", "serde", "rand_core"] }
+bs58 = "0.5.1"
+rand = "0.8.5"
+getrandom = { version = "0.2.15", features = ["js"] }
+futures = "0.3.30"
+blake3 = "1.5.3"
+console_error_panic_hook = "0.1"

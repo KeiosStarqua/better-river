@@ -1,0 +1,15 @@
+{
+  "name": "@better-river/bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./index.ts",
+  "scripts": {
+    "build": "bash ./build.sh",
+    "build:dev": "bash ./build.sh --dev",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.2"
+  }
+}

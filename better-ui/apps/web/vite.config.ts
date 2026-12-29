@@ -18,6 +18,27 @@ const config = defineConfig({
     },
   },
   plugins: [devtools(), tailwindcss(), tanstackStart(), viteReact()],
+  server: {
+    proxy: {
+      '/v1': {
+        target: 'http://127.0.0.1:7509',
+        ws: true,
+        changeOrigin: false,
+      },
+    },
+  },
+  preview: {
+    proxy: {
+      '/v1': {
+        target: 'http://127.0.0.1:7509',
+        ws: true,
+        changeOrigin: false,
+      },
+    },
+  },
+  optimizeDeps: {
+    exclude: ['@better-river/bridge'],
+  },
 })
 
 export default config

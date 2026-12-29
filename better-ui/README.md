@@ -4,9 +4,10 @@ Turborepo + pnpm monorepo for the TanStack Start rewrite of the Better River UI.
 
 ```bash
 pnpm install
-pnpm dev        # turbo run dev — web on http://localhost:3000
-pnpm build      # turbo run build
-pnpm typecheck  # turbo run typecheck
+pnpm dev          # builds the bridge, then serves web on http://localhost:3000
+pnpm build        # bridge + client check + web production build
+pnpm typecheck    # builds the bridge first, then runs turbo typecheck
+pnpm build:bridge # rebuild only the browser WASM bridge
 ```
 
 ## Workspaces
@@ -17,11 +18,21 @@ pnpm typecheck  # turbo run typecheck
   - `/discover` — public room discovery and join
   - `/invites` — pending invitations and invite-code entry
   - `/settings` — profile, appearance, notifications, privacy, network
+- `packages/client` — `@better-river/client` TypeScript SDK: bridge lifecycle (`initFreenet`), node WebSocket endpoint selection, typed `bridgeApi`, shared domain types. `apps/web` imports Freenet access only from here.
+- `packages/bridge` — `@better-river/bridge` Rust → wasm-bindgen package:
+  - `src/` — Rust bridge over `river-core` and `freenet-stdlib` (embeds the committed `ui/public/contracts/*.wasm`; never rebuilds them)
+  - `index.ts` — single-flight `loadBridge()` WASM loader for Vite (`?url` asset)
+  - `pkg/` — generated wasm-bindgen output (`bridge.js`, `bridge_bg.wasm`, `.d.ts`), gitignored
+  - `build.sh` — `wasm-pack build --target web` when wasm-pack is installed, otherwise `cargo build --target wasm32-unknown-unknown` + `wasm-bindgen`
 - `packages/ui` — `@better-river/ui` shared component package: shadcn/ui (Radix `radix-nova`) + Arc UI (`@uiarc/*`) components, River design tokens (`src/styles/globals.css`), `cn` util.
 
-The app currently runs on a local mock store (`apps/web/src/lib/store.tsx`) seeded with realistic rooms, members, messages, DMs, discover rooms, and invitations; Freenet WASM/delegate integration is not wired yet.
+## Backend status
 
-Add a dependency to one workspace: `pnpm --filter @better-river/web add <pkg>` or `pnpm --filter @better-river/ui add <pkg>`.
+The UI is connected to the local Freenet node through `packages/client` + `packages/bridge` and uses River's committed room contract + chat delegate WASMs and the chat delegate's room storage. Working end to end: loading real joined rooms/messages/members, creating rooms, sending/editing/deleting messages, replies, reactions, room nickname/display edits (owner), invite creation, invite acceptance, live updates. Not connected yet: direct messages, public room discovery/join, discovery index. In dev, inject a shell-page token as `window.__FREENET_AUTH_TOKEN__` (or set `VITE_FREENET_WS_URL`) so the node binds the WebSocket to the Better River contract origin.
+
+Rust workspace lives at `better-ui/Cargo.toml` (member: `packages/bridge`) with `Cargo.lock` and `rust-toolchain.toml`. Never commit `target/` or `packages/bridge/pkg/`.
+
+Add a dependency to one workspace: `pnpm --filter @better-river/web add <pkg>`.
 
 Add UI components from `packages/ui`:
 

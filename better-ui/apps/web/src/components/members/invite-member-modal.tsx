@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CopyIcon, InfoIcon } from '@phosphor-icons/react'
 import SegmentedControl from '@better-river/ui/components/arc/segmented-control/segmented-control'
 import { Button } from '@better-river/ui/components/button'
@@ -14,18 +14,10 @@ import { Input } from '@better-river/ui/components/input'
 import { Label } from '@better-river/ui/components/label'
 import { admissionLabel, privacyLabel } from '#/lib/format'
 import { useAppStore } from '#/lib/store'
+import { bridgeApi } from '@better-river/client'
 import { toast } from 'sonner'
 import { copyToClipboard } from './clipboard'
 import { MemberAvatar } from './member-avatar'
-
-function inviteSuffix(value: string): string {
-  let hash = 2166136261
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index)
-    hash = Math.imul(hash, 16777619)
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0')
-}
 
 export function InviteMemberModal() {
   const store = useAppStore()
@@ -35,15 +27,38 @@ export function InviteMemberModal() {
   const room =
     store.rooms.find((item) => item.id === store.activeRoomId) ?? store.rooms[0] ?? null
 
-  const invite = useMemo(() => {
-    const code = `river-invite-${inviteSuffix(room?.id ?? '')}`
-    const origin = typeof window !== 'undefined' ? window.location.origin : ''
-    return { code, link: `${origin}/invites?code=${code}` }
-  }, [room?.id])
+  const [invite, setInvite] = useState<{ code: string; link: string } | null>(null)
+  const [inviteError, setInviteError] = useState<string | null>(null)
+  const [loadingInvite, setLoadingInvite] = useState(false)
 
   useEffect(() => {
     if (open) setTab('link')
   }, [open])
+
+  useEffect(() => {
+    if (!open || !room) return
+    let cancelled = false
+    setInvite(null)
+    setInviteError(null)
+    setLoadingInvite(true)
+    bridgeApi
+      .createInvitation(room.id)
+      .then((code) => {
+        if (cancelled) return
+        const origin = window.location.origin
+        setInvite({ code, link: `${origin}/invites?invitation=${encodeURIComponent(code)}` })
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return
+        setInviteError(err instanceof Error ? err.message : String(err))
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingInvite(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, room?.id])
 
   if (!room) return null
 
@@ -97,7 +112,13 @@ export function InviteMemberModal() {
           fullWidth
         />
 
-        {tab === 'link' ? (
+        {inviteError ? (
+          <p role="alert" className="text-sm text-danger-text">
+            Could not create an invitation: {inviteError}
+          </p>
+        ) : loadingInvite || !invite ? (
+          <p className="text-sm text-text-muted">Creating invitation…</p>
+        ) : tab === 'link' ? (
           <div className="space-y-1.5">
             <Label
               htmlFor="invite-link-field"
@@ -164,8 +185,9 @@ export function InviteMemberModal() {
         <p className="flex items-start gap-1.5 text-xs text-text-muted">
           <InfoIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
           <span>
-            Invites are tied to your identity @{store.identity.shortHandle} and
-            this room in this mock client.
+            This invite is a bearer credential: anyone with the link or code can
+            join this room as one new member. Share it only with people you
+            trust.
           </span>
         </p>
 

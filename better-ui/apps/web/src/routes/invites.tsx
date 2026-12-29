@@ -1,5 +1,5 @@
-import { useMemo, useState, type FormEvent } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import {
   ArrowRightIcon,
@@ -26,9 +26,16 @@ export const Route = createFileRoute('/invites')({
 
 function InvitesPage() {
   const store = useAppStore()
+  const navigate = useNavigate()
   const [tab, setTab] = useState<'pending' | 'history'>('pending')
   const [codeInput, setCodeInput] = useState('')
   const [codeError, setCodeError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const fromUrl = params.get('invitation') ?? params.get('code')
+    if (fromUrl) setCodeInput(fromUrl)
+  }, [])
 
   const pending = useMemo(
     () => store.invitations.filter((invitation) => invitation.status === 'pending'),
@@ -42,7 +49,7 @@ function InvitesPage() {
     [store.invitations],
   )
 
-  function handleOpenInvitation(event: FormEvent<HTMLFormElement>) {
+  async function handleOpenInvitation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const code = extractInviteCode(codeInput)
     if (!code) {
@@ -50,9 +57,16 @@ function InvitesPage() {
       return
     }
     setCodeError(null)
-    store.receiveInvitationCode(code)
+    const roomId = await store.acceptInvitationCode(code)
+    if (!roomId) {
+      setCodeError('Could not join that room. Check the invite code and try again.')
+      return
+    }
     setCodeInput('')
-    toast.success('Invitation opened')
+    store.selectRoom(roomId)
+    store.setMobileView('chat')
+    toast.success('Joined room')
+    navigate({ to: '/room/$roomId', params: { roomId } })
   }
 
   return (

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import {
   Dialog,
@@ -17,19 +18,31 @@ import { INVALID_INVITE_MESSAGE, extractInviteCode } from '#/components/invites/
 
 function JoinCodeForm({ onClose }: { onClose: () => void }) {
   const store = useAppStore()
+  const navigate = useNavigate()
   const [code, setCode] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [joining, setJoining] = useState(false)
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const extracted = extractInviteCode(code)
     if (!extracted) {
       setError(INVALID_INVITE_MESSAGE)
       return
     }
-    store.receiveInvitationCode(extracted)
+    if (joining) return
+    setJoining(true)
+    const roomId = await store.acceptInvitationCode(extracted)
+    setJoining(false)
+    if (!roomId) {
+      setError('Could not join that room. Check the invite code and try again.')
+      return
+    }
     onClose()
-    toast.success('Invitation opened')
+    store.selectRoom(roomId)
+    store.setMobileView('chat')
+    toast.success('Joined room')
+    navigate({ to: '/room/$roomId', params: { roomId } })
   }
 
   return (
@@ -68,8 +81,8 @@ function JoinCodeForm({ onClose }: { onClose: () => void }) {
             Cancel
           </Button>
         </DialogClose>
-        <Button type="submit" data-testid="join-code-submit">
-          Continue
+        <Button type="submit" disabled={joining} data-testid="join-code-submit">
+          {joining ? 'Joining…' : 'Continue'}
         </Button>
       </DialogFooter>
     </form>

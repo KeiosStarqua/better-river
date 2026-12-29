@@ -4,22 +4,18 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
+import { toast } from 'sonner'
 import {
-  IDENTITY,
-  IDENTITIES,
-  INITIAL_DISCOVER_ROOMS,
-  INITIAL_DM_THREADS,
-  INITIAL_INVITATIONS,
-  INITIAL_MENTIONS,
-  INITIAL_MESSAGES_BY_ROOM,
-  INITIAL_ROOMS,
-  MEMBERS,
-  MEMBER_LIST_BY_ROOM,
-  MOCK_NOW,
-} from './mock-data'
+  bridgeApi,
+  connectToNode,
+  initFreenet,
+  readSnapshot,
+  type BridgeSnapshot,
+} from '@better-river/client'
 import type {
   AdmissionPolicy,
   AppUiState,
@@ -39,21 +35,6 @@ import type {
   ThemeMode,
 } from './types'
 
-let idCounter = 0
-function nextId(prefix: string) {
-  idCounter += 1
-  return `${prefix}-${Date.now().toString(36)}-${idCounter}`
-}
-
-function cloneState<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T
-}
-
-function preview(body: string, max = 80) {
-  const flat = body.replace(/\s+/g, ' ').trim()
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
-}
-
 const EMPTY_UI: AppUiState = {
   createRoomOpen: false,
   joinWithCodeOpen: false,
@@ -66,16 +47,82 @@ const EMPTY_UI: AppUiState = {
   actionsMenuRoomId: null,
 }
 
-function initialMessages(): Record<string, Message[]> {
-  return cloneState(INITIAL_MESSAGES_BY_ROOM)
+const FALLBACK_IDENTITY: Identity = {
+  id: 'you',
+  displayName: 'You',
+  shortHandle: 'you',
+  avatarHue: 210,
+}
+const FALLBACK_EMPTY: Identity = {
+  id: 'unknown',
+  displayName: 'Not signed in',
+  shortHandle: 'unknown',
+  avatarHue: 210,
 }
 
-function initialRooms(): Room[] {
-  return cloneState(INITIAL_ROOMS)
+function emptyUi(): AppUiState {
+  return { ...EMPTY_UI }
 }
 
-function initialMembersByRoom(): Record<string, Member[]> {
-  return cloneState(MEMBER_LIST_BY_ROOM)
+function hueFor(id: string): number {
+  let hash = 2166136261
+  for (let i = 0; i < id.length; i += 1) {
+    hash ^= id.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0) % 360
+}
+
+function identityFromBridge(snapshot: BridgeSnapshot): Identity {
+  const room =
+    snapshot.rooms.find((r) => r.id === snapshot.currentRoomId) ??
+    snapshot.rooms[0] ??
+    null
+  if (room && room.selfMemberId) {
+    const selfMember = room.members.find((m) => m.id === room.selfMemberId)
+    return {
+      id: room.selfMemberId,
+      displayName: room.selfName ?? selfMember?.displayName ?? 'Member',
+      shortHandle: room.selfMemberId,
+      avatarHue: selfMember?.avatarHue ?? hueFor(room.selfMemberId),
+      isOwner: room.isOwner,
+    }
+  }
+  if (snapshot.rooms.length > 0) {
+    return FALLBACK_EMPTY
+  }
+  return FALLBACK_IDENTITY
+}
+
+function applySnapshotToState(snapshot: BridgeSnapshot): {
+  rooms: Room[]
+  messagesByRoom: Record<string, Message[]>
+  membersByRoom: Record<string, Member[]>
+  identity: Identity
+} {
+  const rooms: Room[] = []
+  const messagesByRoom: Record<string, Message[]> = {}
+  const membersByRoom: Record<string, Member[]> = {}
+  for (const bridgeRoom of snapshot.rooms) {
+    const {
+      messages,
+      members,
+      contractId: _contractId,
+      selfMemberId: _selfMemberId,
+      selfName: _selfName,
+      isOwner: _isOwner,
+      ...room
+    } = bridgeRoom
+    rooms.push(room as Room)
+    messagesByRoom[room.id] = messages
+    membersByRoom[room.id] = members
+  }
+  return {
+    rooms,
+    messagesByRoom,
+    membersByRoom,
+    identity: identityFromBridge(snapshot),
+  }
 }
 
 export interface AppStore {
@@ -93,6 +140,8 @@ export interface AppStore {
   membersPanelOpen: boolean | null
   mobileView: MobileView
   connectionStatus: SyncStatus
+  connectionError: string | null
+  loaded: boolean
   theme: ThemeMode
   notificationPrefs: Record<string, RoomNotificationPrefs>
   ui: AppUiState
@@ -109,11 +158,14 @@ export interface AppStore {
   sendMessage: (roomId: string, body: string, replyToId?: string) => void
   retryMessage: (roomId: string, messageId: string) => void
   toggleReaction: (roomId: string, messageId: string, emoji: string) => void
+  editMessage: (roomId: string, messageId: string, text: string) => Promise<boolean>
+  deleteMessage: (roomId: string, messageId: string) => Promise<boolean>
   sendDm: (memberId: string, body: string) => void
-  createRoom: (input: CreateRoomInput) => string
-  updateRoom: (roomId: string, patch: Partial<Room>) => void
+  createRoom: (input: CreateRoomInput) => Promise<string | null>
+  updateRoom: (roomId: string, patch: Partial<Room>) => Promise<boolean>
   joinRoom: (discoverId: string) => string | null
-  acceptInvitation: (invitationId: string) => string | null
+  acceptInvitation: (invitationId: string) => Promise<string | null>
+  acceptInvitationCode: (code: string) => Promise<string | null>
   declineInvitation: (invitationId: string) => void
   receiveInvitationCode: (code: string) => void
   reorderRoom: (roomId: string, direction: 'up' | 'down') => void
@@ -127,39 +179,88 @@ export interface AppStore {
 
 const StoreContext = createContext<AppStore | null>(null)
 
+function errorMessage(err: unknown): string {
+  if (typeof err === 'string') return err
+  if (err instanceof Error) return err.message
+  return String(err)
+}
+
 export function AppStoreProvider({ children }: { children: ReactNode }) {
-  const [rooms, setRooms] = useState<Room[]>(initialRooms)
-  const [messagesByRoom, setMessagesByRoom] =
-    useState<Record<string, Message[]>>(initialMessages)
-  const [membersByRoom, setMembersByRoom] = useState<Record<string, Member[]>>(
-    initialMembersByRoom,
-  )
-  const [dmThreads, setDmThreads] = useState<DmThread[]>(() =>
-    cloneState(INITIAL_DM_THREADS),
-  )
-  const [discoverRooms, setDiscoverRooms] = useState<DiscoverRoom[]>(() =>
-    cloneState(INITIAL_DISCOVER_ROOMS),
-  )
-  const [invitations, setInvitations] = useState<Invitation[]>(() =>
-    cloneState(INITIAL_INVITATIONS),
-  )
-  const [mentions, setMentions] = useState<MentionNotification[]>(() =>
-    cloneState(INITIAL_MENTIONS),
-  )
-  const [identities, setIdentities] = useState<Identity[]>(() => cloneState(IDENTITIES))
-  const [identity, setIdentity] = useState<Identity>(() => cloneState(IDENTITY))
-  const [activeRoomId, setActiveRoomId] = useState<string | null>(
-    INITIAL_ROOMS[0]?.id ?? null,
-  )
+  const [rooms, setRooms] = useState<Room[]>([])
+  const [messagesByRoom, setMessagesByRoom] = useState<Record<string, Message[]>>({})
+  const [membersByRoom, setMembersByRoom] = useState<Record<string, Member[]>>({})
+  const [dmThreads] = useState<DmThread[]>([])
+  const [discoverRooms] = useState<DiscoverRoom[]>([])
+  const [invitations, setInvitations] = useState<Invitation[]>([])
+  const [mentions, setMentions] = useState<MentionNotification[]>([])
+  const [identity, setIdentity] = useState<Identity>(FALLBACK_IDENTITY)
+  const [identities, setIdentities] = useState<Identity[]>([FALLBACK_IDENTITY])
+  const [activeRoomId, setActiveRoomId] = useState<string | null>(null)
   const [activeDmMemberId, setActiveDmMemberId] = useState<string | null>(null)
   const [membersPanelOpen, setMembersPanelOpen] = useState<boolean | null>(null)
   const [mobileView, setMobileView] = useState<MobileView>('chat')
-  const [connectionStatus, setConnectionStatus] = useState<SyncStatus>('connected')
+  const [connectionStatus, setConnectionStatus] = useState<SyncStatus>('connecting')
+  const [connectionError, setConnectionError] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState(false)
   const [theme, setTheme] = useState<ThemeMode>('auto')
   const [notificationPrefs, setNotificationPrefs] = useState<
     Record<string, RoomNotificationPrefs>
   >({})
-  const [ui, setUi] = useState<AppUiState>(EMPTY_UI)
+  const [ui, setUi] = useState<AppUiState>(emptyUi)
+  const activeRoomRef = useRef<string | null>(null)
+  const invitationCodeRef = useRef<Record<string, string>>({})
+
+  const refresh = useCallback(() => {
+    const snapshot = readSnapshot()
+    if (!snapshot) return
+    const next = applySnapshotToState(snapshot)
+    setRooms(next.rooms)
+    setMessagesByRoom(next.messagesByRoom)
+    setMembersByRoom(next.membersByRoom)
+    setIdentity(next.identity)
+    setIdentities((prev) => {
+      if (prev.length === 0) return [next.identity]
+      return prev.map((item, idx) => (idx === 0 ? next.identity : item))
+    })
+    setConnectionStatus(snapshot.status)
+    setConnectionError(snapshot.error)
+    setLoaded(snapshot.loaded)
+    if (!activeRoomRef.current && snapshot.currentRoomId) {
+      activeRoomRef.current = snapshot.currentRoomId
+      setActiveRoomId(snapshot.currentRoomId)
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    initFreenet((snapshot) => {
+      if (cancelled) return
+      const next = applySnapshotToState(snapshot)
+      setRooms(next.rooms)
+      setMessagesByRoom(next.messagesByRoom)
+      setMembersByRoom(next.membersByRoom)
+      setIdentity(next.identity)
+      setIdentities((prev) =>
+        prev.length === 0 ? [next.identity] : prev.map((item, i) => (i === 0 ? next.identity : item)),
+      )
+      setConnectionStatus(snapshot.status)
+      setConnectionError(snapshot.error)
+      setLoaded(snapshot.loaded)
+      if (!activeRoomRef.current && snapshot.currentRoomId) {
+        activeRoomRef.current = snapshot.currentRoomId
+        setActiveRoomId(snapshot.currentRoomId)
+      }
+    })
+      .then(() => connectToNode())
+      .catch((err) => {
+        if (cancelled) return
+        setConnectionStatus('error')
+        setConnectionError(errorMessage(err))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     const root = document.documentElement
@@ -182,338 +283,184 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const selectRoom = useCallback((roomId: string | null) => {
+    activeRoomRef.current = roomId
     setActiveRoomId(roomId)
     setActiveDmMemberId(null)
     setMembersPanelOpen(null)
-    if (roomId) {
-      setRooms((prev) =>
-        prev.map((room) =>
-          room.id === roomId ? { ...room, unreadCount: 0, mentionCount: 0 } : room,
-        ),
-      )
-      setMentions((prev) =>
-        prev.map((mention) =>
-          mention.roomId === roomId ? { ...mention, read: true } : mention,
-        ),
-      )
-    }
   }, [])
 
   const selectDm = useCallback((memberId: string | null) => {
     setActiveDmMemberId(memberId)
-    if (memberId) {
-      setDmThreads((prev) =>
-        prev.map((thread) =>
-          thread.memberId === memberId ? { ...thread, unreadCount: 0 } : thread,
-        ),
-      )
-    }
   }, [])
 
   const toggleMembersPanel = useCallback(() => {
     setMembersPanelOpen((prev) => {
-      if (prev === null) return window.innerWidth < 1024 ? true : false
+      if (prev === null) return window.innerWidth < 1024
       return !prev
     })
   }, [])
 
-  const sendMessage = useCallback(
-    (roomId: string, body: string, replyToId?: string) => {
-      const trimmed = body.trim()
-      if (!roomId || !trimmed) return
-      setMessagesByRoom((prev) => {
-        const list = prev[roomId] ?? []
-        const replied = replyToId
-          ? list.find((message) => message.id === replyToId)
-          : undefined
-        const message: Message = {
-          id: nextId('msg'),
-          roomId,
-          authorId: identity.id,
-          authorName: identity.displayName,
-          authorHue: identity.avatarHue,
-          body: trimmed,
-          timestamp: Date.now(),
-          kind: 'message',
-          reactions: [],
-          state: 'sent',
-          mentions: trimmed.includes('@') ? [trimmed.match(/@([A-Za-z][\w .-]*)/)?.[1] ?? ''] : [],
-          replyTo: replied
-            ? { authorName: replied.authorName, preview: preview(replied.body) }
-            : undefined,
-        }
-        return { ...prev, [roomId]: [...list, message] }
+  const sendMessage = useCallback((roomId: string, body: string, replyToId?: string) => {
+    const trimmed = body.trim()
+    if (!roomId || !trimmed) return
+    bridgeApi
+      .sendMessage(roomId, trimmed, replyToId)
+      .then(() => refresh())
+      .catch((err) => {
+        toast.error(`Could not send message: ${errorMessage(err)}`)
+        refresh()
       })
-      setRooms((prev) =>
-        prev.map((room) =>
-          room.id === roomId
-            ? { ...room, lastActivityAt: Date.now() }
-            : room,
-        ),
-      )
-    },
-    [identity],
-  )
+  }, [refresh])
 
-  const retryMessage = useCallback((roomId: string, messageId: string) => {
-    setMessagesByRoom((prev) => ({
-      ...prev,
-      [roomId]: (prev[roomId] ?? []).map((message) =>
-        message.id === messageId ? { ...message, state: 'sent' } : message,
-      ),
-    }))
+  const retryMessage = useCallback(() => {
+    refresh()
+  }, [refresh])
+
+  const toggleReaction = useCallback((roomId: string, messageId: string, emoji: string) => {
+    bridgeApi
+      .toggleReaction(roomId, messageId, emoji)
+      .then(() => refresh())
+      .catch((err) => {
+        toast.error(`Could not update reaction: ${errorMessage(err)}`)
+        refresh()
+      })
+  }, [refresh])
+
+  const editMessage = useCallback(async (roomId: string, messageId: string, text: string) => {
+    try {
+      await bridgeApi.editMessage(roomId, messageId, text)
+      refresh()
+      return true
+    } catch (err) {
+      toast.error(`Could not edit message: ${errorMessage(err)}`)
+      refresh()
+      return false
+    }
+  }, [refresh])
+
+  const deleteMessage = useCallback(async (roomId: string, messageId: string) => {
+    try {
+      await bridgeApi.deleteMessage(roomId, messageId)
+      refresh()
+      return true
+    } catch (err) {
+      toast.error(`Could not delete message: ${errorMessage(err)}`)
+      refresh()
+      return false
+    }
+  }, [refresh])
+
+  const sendDm = useCallback(() => {
+    toast.error('Direct messages are not connected to Freenet yet.')
   }, [])
 
-  const toggleReaction = useCallback(
-    (roomId: string, messageId: string, emoji: string) => {
-      setMessagesByRoom((prev) => ({
-        ...prev,
-        [roomId]: (prev[roomId] ?? []).map((message) => {
-          if (message.id !== messageId) return message
-          const existing = message.reactions.find((r) => r.emoji === emoji)
-          let reactions
-          if (!existing) {
-            reactions = [...message.reactions, { emoji, count: 1, reactedByMe: true }]
-          } else if (existing.reactedByMe) {
-            const count = existing.count - 1
-            reactions =
-              count <= 0
-                ? message.reactions.filter((r) => r.emoji !== emoji)
-                : message.reactions.map((r) =>
-                    r.emoji === emoji ? { ...r, count, reactedByMe: false } : r,
-                  )
-          } else {
-            reactions = message.reactions.map((r) =>
-              r.emoji === emoji
-                ? { ...r, count: r.count + 1, reactedByMe: true }
-                : r,
-            )
-          }
-          return { ...message, reactions }
-        }),
-      }))
-    },
-    [],
-  )
-
-  const sendDm = useCallback(
-    (memberId: string, body: string) => {
-      const trimmed = body.trim()
-      if (!memberId || !trimmed) return
-      setDmThreads((prev) => {
-        const existing = prev.find((thread) => thread.memberId === memberId)
-        const message = {
-          id: nextId('dm'),
-          senderId: identity.id,
-          body: trimmed,
-          timestamp: Date.now(),
-          state: 'sent' as const,
-        }
-        if (!existing) {
-          return [
-            {
-              memberId,
-              messages: [message],
-              unreadCount: 0,
-              lastActivityAt: message.timestamp,
-            },
-            ...prev,
-          ]
-        }
-        return prev.map((thread) =>
-          thread.memberId === memberId
-            ? {
-                ...thread,
-                messages: [...thread.messages, message],
-                lastActivityAt: message.timestamp,
-                unreadCount: 0,
-              }
-            : thread,
-        )
-      })
-    },
-    [identity],
-  )
-
-  const createRoom = useCallback(
-    (input: CreateRoomInput) => {
-      const slug = input.name
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '')
-      const id = `${slug || 'room'}-${Date.now().toString(36)}`
-      const maxMembers =
-        input.maxMembers && input.maxMembers > 0 ? input.maxMembers : undefined
-      const room: Room = {
-        id,
-        name: input.name.trim(),
-        description: input.description.trim(),
-        topic: '',
+  const createRoom = useCallback(async (input: CreateRoomInput): Promise<string | null> => {
+    try {
+      const nickname =
+        identity.displayName === 'You' ||
+        identity.displayName === 'Not signed in' ||
+        identity.displayName === 'unknown'
+          ? 'Member'
+          : identity.displayName
+      const roomId = await bridgeApi.createRoom({
+        name: input.name,
+        description: input.description,
         privacy: input.privacy,
         admission: input.admission,
-        memberIds: [identity.id],
-        memberCount: 1,
-        ownerId: identity.id,
-        unreadCount: 0,
-        mentionCount: 0,
-        lastActivityAt: Date.now(),
-        avatarHue: Math.floor(Math.random() * 360),
-        maxMembers,
-        joined: true,
-      }
-      setRooms((prev) => [room, ...prev])
-      setMessagesByRoom((prev) => ({ ...prev, [id]: [] }))
-      setMembersByRoom((prev) => ({
-        ...prev,
-        [id]: [
-          {
-            ...MEMBERS.self,
-            id: identity.id,
-            displayName: identity.displayName,
-            shortHandle: identity.shortHandle,
-            avatarHue: identity.avatarHue,
-          },
-        ],
-      }))
-      setActiveRoomId(id)
-      return id
-    },
-    [identity],
-  )
+        maxMembers: input.maxMembers,
+        nickname,
+      })
+      refresh()
+      return roomId
+    } catch (err) {
+      toast.error(`Could not create room: ${errorMessage(err)}`)
+      refresh()
+      return null
+    }
+  }, [identity.displayName, refresh])
 
-  const updateRoom = useCallback((roomId: string, patch: Partial<Room>) => {
-    setRooms((prev) =>
-      prev.map((room) => (room.id === roomId ? { ...room, ...patch } : room)),
-    )
+  const updateRoom = useCallback(async (roomId: string, patch: Partial<Room>): Promise<boolean> => {
+    if (
+      patch.name !== undefined ||
+      patch.description !== undefined ||
+      patch.admission !== undefined ||
+      patch.maxMembers !== undefined
+    ) {
+      const current = rooms.find((r) => r.id === roomId)
+      const name = patch.name ?? current?.name ?? ''
+      const description = patch.description ?? current?.description ?? ''
+      try {
+        await bridgeApi.updateRoomDisplay(
+          roomId,
+          name,
+          description,
+          patch.admission ?? current?.admission,
+          patch.maxMembers ?? current?.maxMembers,
+        )
+        refresh()
+        return true
+      } catch (err) {
+        toast.error(`Could not update room: ${errorMessage(err)}`)
+        refresh()
+        return false
+      }
+    }
+    // Local-only fields: pinned, unread counters, topic.
+    setRooms((prev) => prev.map((room) => (room.id === roomId ? { ...room, ...patch } : room)))
+    return true
+  }, [rooms, refresh])
+
+  const joinRoom = useCallback((_discoverId: string): string | null => {
+    toast.error('Public room discovery is not connected to Freenet yet.')
+    return null
   }, [])
 
-  const joinRoom = useCallback(
-    (discoverId: string) => {
-      const discover = discoverRooms.find((room) => room.id === discoverId)
-      if (!discover) return null
-      const existing = rooms.find((room) => room.id === `joined-${discover.id}`)
-      setDiscoverRooms((prev) =>
-        prev.map((room) =>
-          room.id === discoverId ? { ...room, joined: true } : room,
-        ),
-      )
-      if (existing) {
-        setActiveRoomId(existing.id)
-        return existing.id
-      }
-      if (discover.joined) return null
-      const id = `joined-${discover.id}`
-      const room: Room = {
-        id,
-        name: discover.name,
-        description: discover.description,
-        topic: '',
-        privacy: discover.privacy,
-        admission: discover.admission,
-        memberIds: [identity.id],
-        memberCount: discover.memberCount + 1,
-        ownerId: 'self',
-        unreadCount: 0,
-        mentionCount: 0,
-        lastActivityAt: Date.now(),
-        avatarHue: discover.avatarHue,
-        joined: true,
-      }
-      setRooms((prev) => [...prev, room])
-      setMessagesByRoom((prev) => ({
-        ...prev,
-        [id]: [
-          {
-            id: nextId('join'),
-            roomId: id,
-            authorId: 'system',
-            authorName: 'System',
-            authorHue: 0,
-            body: `${identity.displayName} joined the room.`,
-            timestamp: Date.now(),
-            kind: 'join',
-            reactions: [],
-          },
-        ],
-      }))
-      setMembersByRoom((prev) => ({
-        ...prev,
-        [id]: [
-          {
-            ...MEMBERS.self,
-            id: identity.id,
-            displayName: identity.displayName,
-            shortHandle: identity.shortHandle,
-            avatarHue: identity.avatarHue,
-          },
-        ],
-      }))
-      setActiveRoomId(id)
-      return id
-    },
-    [discoverRooms, identity, rooms],
-  )
+  const acceptInvitationCode = useCallback(async (code: string): Promise<string | null> => {
+    try {
+      const nickname = identity.displayName === 'Not signed in' || identity.displayName === 'You'
+        ? 'Member'
+        : identity.displayName
+      const roomId = await bridgeApi.acceptInvitation(code, nickname)
+      refresh()
+      activeRoomRef.current = roomId
+      setActiveRoomId(roomId)
+      return roomId
+    } catch (err) {
+      toast.error(`Could not accept invitation: ${errorMessage(err)}`)
+      refresh()
+      return null
+    }
+  }, [identity.displayName, refresh])
 
-  const acceptInvitation = useCallback(
-    (invitationId: string) => {
-      const invitation = invitations.find((item) => item.id === invitationId)
-      if (!invitation) return null
+  const acceptInvitation = useCallback(async (invitationId: string): Promise<string | null> => {
+    const code = invitationCodeRef.current[invitationId]
+    if (!code) {
       setInvitations((prev) =>
-        prev.map((item) =>
-          item.id === invitationId ? { ...item, status: 'accepted' } : item,
-        ),
+        prev.map((item) => (item.id === invitationId ? { ...item, status: 'declined' } : item)),
       )
+      return null
+    }
+    const roomId = await acceptInvitationCode(code)
+    setInvitations((prev) =>
+      prev.map((item) =>
+        item.id === invitationId
+          ? { ...item, status: roomId ? 'accepted' : 'declined' }
+          : item,
+      ),
+    )
+    if (roomId) {
       setUi((prev) => ({
         ...prev,
         receiveInvitation:
           prev.receiveInvitation?.id === invitationId ? null : prev.receiveInvitation,
       }))
-      const existing = rooms.find((room) => room.id === invitation.roomId)
-      if (existing) {
-        setActiveRoomId(existing.id)
-        return existing.id
-      }
-      const room: Room = {
-        id: invitation.roomId,
-        name: invitation.roomName,
-        description: `Invited by ${invitation.inviterName}.`,
-        topic: '',
-        privacy: 'private',
-        admission: 'invite_only',
-        memberIds: [identity.id],
-        memberCount: invitation.memberCount,
-        ownerId: 'self',
-        unreadCount: 0,
-        mentionCount: 0,
-        lastActivityAt: Date.now(),
-        avatarHue: invitation.inviterHue,
-        joined: true,
-      }
-      setRooms((prev) => [room, ...prev])
-      setMessagesByRoom((prev) => ({ ...prev, [room.id]: [] }))
-      setMembersByRoom((prev) => ({
-        ...prev,
-        [room.id]: [
-          {
-            ...MEMBERS.self,
-            id: identity.id,
-            displayName: identity.displayName,
-            shortHandle: identity.shortHandle,
-            avatarHue: identity.avatarHue,
-          },
-        ],
-      }))
-      setActiveRoomId(room.id)
-      return room.id
-    },
-    [identity, invitations, rooms],
-  )
+    }
+    return roomId
+  }, [acceptInvitationCode])
 
   const declineInvitation = useCallback((invitationId: string) => {
     setInvitations((prev) =>
-      prev.map((item) =>
-        item.id === invitationId ? { ...item, status: 'declined' } : item,
-      ),
+      prev.map((item) => (item.id === invitationId ? { ...item, status: 'declined' } : item)),
     )
     setUi((prev) => ({
       ...prev,
@@ -523,24 +470,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const receiveInvitationCode = useCallback((code: string) => {
-    const trimmed = code.trim()
-    if (!trimmed) return
-    const existing = INITIAL_INVITATIONS.find((item) => item.code === trimmed)
-    const invitation: Invitation = existing
-      ? cloneState(existing)
-      : {
-          id: nextId('inv'),
-          roomId: nextId('invited-room'),
-          roomName: 'Invited Room',
-          inviterName: 'A Freenet friend',
-          inviterHue: Math.floor(Math.random() * 360),
-          memberCount: 0,
-          code: trimmed,
-          timestamp: Date.now(),
-          status: 'pending',
-        }
-    setUi((prev) => ({ ...prev, receiveInvitation: invitation }))
-  }, [])
+    void acceptInvitationCode(code)
+  }, [acceptInvitationCode])
 
   const reorderRoom = useCallback((roomId: string, direction: 'up' | 'down') => {
     setRooms((prev) => {
@@ -564,9 +495,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const markMentionRead = useCallback((mentionId: string) => {
     setMentions((prev) =>
-      prev.map((mention) =>
-        mention.id === mentionId ? { ...mention, read: true } : mention,
-      ),
+      prev.map((mention) => (mention.id === mentionId ? { ...mention, read: true } : mention)),
     )
   }, [])
 
@@ -574,79 +503,31 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     setMentions((prev) => prev.map((mention) => ({ ...mention, read: true })))
   }, [])
 
-  const applyIdentityName = useCallback((next: Identity) => {
-    setIdentity(next)
-    setIdentities((prev) =>
-      prev.map((item) => (item.id === next.id ? next : item)),
-    )
-    setMembersByRoom((prev) => {
-      const updated: Record<string, Member[]> = {}
-      for (const [roomId, members] of Object.entries(prev)) {
-        updated[roomId] = members.map((member) =>
-          member.id === next.id
-            ? {
-                ...member,
-                displayName: next.displayName,
-                shortHandle: next.shortHandle,
-                avatarHue: next.avatarHue,
-              }
-            : member,
-        )
-      }
-      return updated
-    })
-    setMessagesByRoom((prev) => {
-      const updated: Record<string, Message[]> = {}
-      for (const [roomId, messages] of Object.entries(prev)) {
-        updated[roomId] = messages.map((message) =>
-          message.authorId === next.id
-            ? {
-                ...message,
-                authorId: next.id,
-                authorName: next.displayName,
-                authorHue: next.avatarHue,
-              }
-            : message,
-        )
-      }
-      return updated
-    })
-  }, [])
+  const renameIdentity = useCallback((displayName: string) => {
+    const trimmed = displayName.trim()
+    if (!trimmed) return
+    const roomId = activeRoomRef.current
+    if (!roomId) {
+      toast.error('Create or join a room before setting a nickname.')
+      return
+    }
+    bridgeApi
+      .setNickname(roomId, trimmed)
+      .then(() => refresh())
+      .catch((err) => {
+        toast.error(`Could not change nickname: ${errorMessage(err)}`)
+        refresh()
+      })
+  }, [refresh])
 
-  const switchIdentity = useCallback(
-    (identityId: string) => {
-      const next = identities.find((item) => item.id === identityId)
-      if (next) applyIdentityName(next)
-    },
-    [applyIdentityName, identities],
-  )
+  const switchIdentity = useCallback((identityId: string) => {
+    const next = identities.find((item) => item.id === identityId)
+    if (next) setIdentity(next)
+  }, [identities])
 
-  const createIdentity = useCallback(
-    (displayName: string) => {
-      const trimmed = displayName.trim() || 'New Identity'
-      const next: Identity = {
-        id: nextId('identity'),
-        displayName: trimmed,
-        shortHandle: trimmed
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-|-$/g, ''),
-        avatarHue: Math.floor(Math.random() * 360),
-      }
-      setIdentities((prev) => [...prev, next])
-      applyIdentityName(next)
-    },
-    [applyIdentityName],
-  )
-
-  const renameIdentity = useCallback(
-    (displayName: string) => {
-      const trimmed = displayName.trim()
-      if (!trimmed || trimmed === identity.displayName) return
-      applyIdentityName({ ...identity, displayName: trimmed })
-    },
-    [applyIdentityName, identity],
-  )
+  const createIdentity = useCallback((displayName: string) => {
+    renameIdentity(displayName)
+  }, [renameIdentity])
 
   const value = useMemo<AppStore>(
     () => ({
@@ -664,6 +545,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       membersPanelOpen,
       mobileView,
       connectionStatus,
+      connectionError,
+      loaded,
       theme,
       notificationPrefs,
       ui,
@@ -678,11 +561,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       sendMessage,
       retryMessage,
       toggleReaction,
+      editMessage,
+      deleteMessage,
       sendDm,
       createRoom,
       updateRoom,
       joinRoom,
       acceptInvitation,
+      acceptInvitationCode,
       declineInvitation,
       receiveInvitationCode,
       reorderRoom,
@@ -708,6 +594,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       membersPanelOpen,
       mobileView,
       connectionStatus,
+      connectionError,
+      loaded,
       theme,
       notificationPrefs,
       ui,
@@ -718,11 +606,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       sendMessage,
       retryMessage,
       toggleReaction,
+      editMessage,
+      deleteMessage,
       sendDm,
       createRoom,
       updateRoom,
       joinRoom,
       acceptInvitation,
+      acceptInvitationCode,
       declineInvitation,
       receiveInvitationCode,
       reorderRoom,
@@ -746,5 +637,4 @@ export function useAppStore(): AppStore {
   return store
 }
 
-export { MOCK_NOW }
 export type { AdmissionPolicy, PrivacyMode }

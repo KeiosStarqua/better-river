@@ -17,3 +17,7 @@ dist-ssr
 __unconfig*
 todos.json
 coverage
+
+# Rust build artifacts and generated wasm-bindgen output
+target/
+packages/bridge/pkg/

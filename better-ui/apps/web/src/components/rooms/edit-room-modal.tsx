@@ -40,13 +40,13 @@ function EditRoomForm({ room, onClose }: { room: Room; onClose: () => void }) {
     setValues((prev) => ({ ...prev, ...patch }))
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const nextErrors = validateRoomForm(values)
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
 
-    store.updateRoom(room.id, {
+    const ok = await store.updateRoom(room.id, {
       name: values.name.trim(),
       description: values.description.trim(),
       topic: values.topic.trim(),
@@ -54,7 +54,8 @@ function EditRoomForm({ room, onClose }: { room: Room; onClose: () => void }) {
       admission: values.admission,
       maxMembers: values.maxMembers.trim() ? Number(values.maxMembers.trim()) : undefined,
     })
-    toast.success('Room updated')
+    if (!ok) return
+    toast.success('Room details updated')
     onClose()
   }
 
@@ -75,6 +76,12 @@ function EditRoomForm({ room, onClose }: { room: Room; onClose: () => void }) {
           <p className="text-xs text-text-muted">Editing room details</p>
         </div>
       </div>
+
+      <p className="rounded-lg border border-border bg-surface/40 px-3 py-2 text-xs text-text-muted">
+        Name, description, admission and member limit are published to Freenet
+        for the room owner. Changing privacy mode is not wired up yet; topic is
+        kept locally.
+      </p>
 
       <RoomFormFields
         idPrefix="edit-room"

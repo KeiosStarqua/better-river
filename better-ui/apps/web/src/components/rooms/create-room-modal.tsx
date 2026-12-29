@@ -25,25 +25,29 @@ function CreateRoomForm({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate()
   const [values, setValues] = useState<RoomFormValues>(EMPTY_ROOM_FORM)
   const [errors, setErrors] = useState<RoomFormErrors>({})
+  const [creating, setCreating] = useState(false)
 
   function update(patch: Partial<RoomFormValues>) {
     setValues((prev) => ({ ...prev, ...patch }))
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const nextErrors = validateRoomForm(values)
     setErrors(nextErrors)
-    if (Object.keys(nextErrors).length > 0) return
+    if (Object.keys(nextErrors).length > 0 || creating) return
 
     const name = values.name.trim()
-    const roomId = store.createRoom({
+    setCreating(true)
+    const roomId = await store.createRoom({
       name,
       description: values.description.trim(),
       privacy: values.privacy,
       admission: values.admission,
       maxMembers: values.maxMembers.trim() ? Number(values.maxMembers.trim()) : undefined,
     })
+    setCreating(false)
+    if (!roomId) return
     onClose()
     store.selectRoom(roomId)
     store.setMobileView('chat')
@@ -60,8 +64,8 @@ function CreateRoomForm({ onClose }: { onClose: () => void }) {
             Cancel
           </Button>
         </DialogClose>
-        <Button type="submit" data-testid="create-room-submit">
-          Create room
+        <Button type="submit" disabled={creating} data-testid="create-room-submit">
+          {creating ? 'Creating…' : 'Create room'}
         </Button>
       </DialogFooter>
     </form>

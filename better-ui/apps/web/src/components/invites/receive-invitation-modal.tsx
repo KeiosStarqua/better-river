@@ -30,9 +30,9 @@ export function ReceiveInvitationModal() {
     store.updateUi({ receiveInvitation: null })
   }
 
-  function handleAccept() {
+  async function handleAccept() {
     if (!invitation) return
-    const roomId = store.acceptInvitation(invitation.id)
+    const roomId = await store.acceptInvitation(invitation.id)
     if (!roomId) return
     store.updateUi({ receiveInvitation: null })
     store.selectRoom(roomId)

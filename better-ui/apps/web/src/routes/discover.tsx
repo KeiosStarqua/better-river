@@ -198,7 +198,9 @@ function DiscoverPage() {
             <div>
               <h2 className="text-sm font-semibold text-text">No rooms found</h2>
               <p className="mt-1 text-sm text-text-muted">
-                Try a different search or category, or clear your filters to see every room.
+                {store.discoverRooms.length === 0
+                  ? 'Public room discovery is not connected to Freenet in this build yet. Join a room with an invite code in the meantime.'
+                  : 'Try a different search or category, or clear your filters to see every room.'}
               </p>
             </div>
             {hasActiveFilters ? (
