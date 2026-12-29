@@ -8,17 +8,18 @@
 mod private;
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use ed25519_dalek::{SigningKey, VerifyingKey};
+use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use freenet_scaffold::ComposableState;
 use freenet_stdlib::client_api::{
     ClientError, ClientRequest, ContractRequest, ContractResponse, DelegateRequest, HostResponse,
     WebApi,
 };
 use freenet_stdlib::prelude::{
-    ApplicationMessage, ContractCode, ContractContainer, ContractKey,
+    ApplicationMessage, ContractCode, ContractContainer, ContractInstanceId, ContractKey,
     ContractWasmAPIVersion, Delegate, DelegateCode, DelegateContainer, DelegateKey,
     DelegateWasmAPIVersion, InboundDelegateMsg, OutboundDelegateMsg, Parameters, UpdateData,
     WrappedContract, WrappedState,
@@ -28,20 +29,31 @@ use futures::future::{select, Either};
 use futures::StreamExt;
 use river_core::chat_delegate::{
     CasStoreResult, ChatDelegateKey, ChatDelegateRequestMsg, ChatDelegateResponseMsg,
+    OutboundDmEntry, OutboundDmStore, OUTBOUND_DMS_STORAGE_KEY,
+};
+use river_core::room_state::admission::{
+    admission_delta, admission_status, admits_by_pow, assemble_provisional,
+    provisional_signing_bytes, AdmissionRequirements, AdmissionStatus, PowSolver, PowStep,
 };
 use river_core::room_state::configuration::{AuthorizedConfigurationV1, Configuration};
 use river_core::room_state::content::ActionContentV1;
+use river_core::room_state::direct_messages::{
+    compose_direct_message, open_direct_message_in, AuthorizedDirectMessage, DirectMessagesDelta,
+    PurgeToken, MAX_DM_MESSAGES_PER_PAIR,
+};
+use river_core::room_state::dm_body::{decode_body, encode_body, DirectMessageBody};
 use river_core::room_state::member::{AuthorizedMember, Member, MemberId, MembersDelta};
 use river_core::room_state::member_info::{AuthorizedMemberInfo, MemberInfo};
-use river_core::room_state::message::{
-    AuthorizedMessageV1, MessageId, RoomMessageBody,
-};
+use river_core::room_state::message::{AuthorizedMessageV1, MessageId, MessageV1, RoomMessageBody};
 use river_core::room_state::privacy::{PrivacyMode, RoomDisplayMetadata, SealedBytes};
+use river_core::room_state::provisional::{AdmissionEvidence, ProvisionalMember};
 use river_core::room_state::secret::{
-    AuthorizedSecretVersionRecord, SecretVersionRecordV1,
+    AuthorizedSecretVersionRecord, SecretVersionRecordV1, SecretsDelta,
 };
 use river_core::room_state::{ChatRoomParametersV1, ChatRoomStateV1, ChatRoomStateV1Delta};
 use river_core::stored_rooms;
+use river_discover::atlas::{Availability, RoomHit};
+use river_discover::{Answer, DiscoverIndex, Effects, Session};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
@@ -57,6 +69,23 @@ const ROOM_KEY_PREFIX: &str = "room:";
 
 fn now_millis() -> f64 {
     js_sys::Date::now()
+}
+
+fn now_system_time() -> SystemTime {
+    let ms = now_millis();
+    let ms = if ms.is_finite() && ms > 0.0 {
+        ms as u64
+    } else {
+        0
+    };
+    UNIX_EPOCH + Duration::from_millis(ms)
+}
+
+fn unix_now_secs() -> u64 {
+    now_system_time()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 fn to_cbor<T: Serialize>(value: &T) -> Vec<u8> {
@@ -129,9 +158,21 @@ fn parse_message_id(s: &str) -> Result<MessageId, String> {
     let arr: [u8; 8] = bytes
         .try_into()
         .map_err(|_| "bad message id length".to_string())?;
-    Ok(MessageId(freenet_scaffold::util::FastHash(i64::from_le_bytes(
-        arr,
-    ))))
+    Ok(MessageId(freenet_scaffold::util::FastHash(
+        i64::from_le_bytes(arr),
+    )))
+}
+
+fn parse_member_id(s: &str) -> Result<MemberId, String> {
+    let bytes = bs58::decode(s)
+        .into_vec()
+        .map_err(|e| format!("bad member id: {e}"))?;
+    let arr: [u8; 8] = bytes
+        .try_into()
+        .map_err(|_| "bad member id length".to_string())?;
+    Ok(MemberId(freenet_scaffold::util::FastHash(
+        i64::from_le_bytes(arr),
+    )))
 }
 
 fn room_id_of(owner_vk: &VerifyingKey) -> String {
@@ -217,6 +258,28 @@ impl RoomRecord {
             owner: self.owner_vk,
         }
     }
+
+    /// Re-derive action state with the private action bodies decrypted; the
+    /// contract-side rebuild only reads public action messages.
+    fn rebuild_private_actions(&mut self) {
+        if self.room_state.configuration.configuration.privacy_mode != PrivacyMode::Private {
+            return;
+        }
+        let secrets = self.secrets();
+        let mut decrypted = HashMap::new();
+        for msg in &self.room_state.recent_messages.messages {
+            if msg.message.content.is_action() {
+                if let Some((_content_type, data)) =
+                    decode_body_text(&msg.message.content, &secrets)
+                {
+                    decrypted.insert(msg.id(), data);
+                }
+            }
+        }
+        self.room_state
+            .recent_messages
+            .rebuild_actions_state_with_decrypted(&decrypted);
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -238,6 +301,13 @@ impl Status {
     }
 }
 
+struct JoinState {
+    owner_id: String,
+    phase: &'static str,
+    tried: u64,
+    expected: f64,
+}
+
 struct State {
     status: Status,
     error: Option<String>,
@@ -245,6 +315,9 @@ struct State {
     current: Option<[u8; 32]>,
     loaded: bool,
     change_cb: Option<js_sys::Function>,
+    outbound_dms: OutboundDmStore,
+    discover: DiscoverIndex,
+    join: Option<JoinState>,
 }
 
 impl Default for State {
@@ -256,12 +329,16 @@ impl Default for State {
             current: None,
             loaded: false,
             change_cb: None,
+            outbound_dms: OutboundDmStore::default(),
+            discover: DiscoverIndex::Loading,
+            join: None,
         }
     }
 }
 
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
+    static DISCOVER_SESSION: RefCell<Option<Session>> = RefCell::new(None);
     static WEB_API: Rc<RefCell<Option<WebApi>>> = Rc::new(RefCell::new(None));
     static INBOX_TX: RefCell<Option<mpsc::UnboundedSender<Result<HostResponse, ClientError>>>> = RefCell::new(None);
     static PENDING_DELEGATE: RefCell<HashMap<Vec<u8>, oneshot::Sender<ChatDelegateResponseMsg>>> = RefCell::new(HashMap::new());
@@ -315,9 +392,7 @@ fn request_correlation(request: &ChatDelegateRequestMsg) -> Vec<u8> {
         ChatDelegateRequestMsg::GetVersionedRequest { key } => {
             corr_prefix(b"__get_versioned__:", key)
         }
-        ChatDelegateRequestMsg::CasStoreRequest { key, .. } => {
-            corr_prefix(b"__cas_store__:", key)
-        }
+        ChatDelegateRequestMsg::CasStoreRequest { key, .. } => corr_prefix(b"__cas_store__:", key),
         ChatDelegateRequestMsg::StoreSigningKey { room_key, .. } => {
             let mut k = b"__signing_key:".to_vec();
             k.extend_from_slice(room_key);
@@ -476,6 +551,148 @@ async fn save_current_room_to_meta(owner: &VerifyingKey) {
 }
 
 // ---------------------------------------------------------------------------
+// Discover (Atlas public room index)
+// ---------------------------------------------------------------------------
+
+struct DiscoverFx;
+
+impl Effects for DiscoverFx {
+    fn get(&mut self, id: ContractInstanceId, subscribe: bool) {
+        spawn_local(async move {
+            let request = ClientRequest::ContractOp(ContractRequest::Get {
+                key: id,
+                return_contract_code: false,
+                subscribe,
+                blocking_subscribe: false,
+            });
+            if let Err(e) = send_request(request).await {
+                web_sys::console::warn_1(&JsValue::from_str(&format!(
+                    "better-river bridge: discover GET failed to send: {e}"
+                )));
+            }
+        });
+    }
+
+    fn set_view(&mut self, view: DiscoverIndex) {
+        STATE.with(|s| s.borrow_mut().discover = view);
+        notify_change();
+    }
+
+    fn after(&mut self, delay_ms: u64, timer: river_discover::Timer) {
+        spawn_local(async move {
+            sleep(delay_ms.min(i32::MAX as u64) as i32).await;
+            with_discover(|s, fx| s.on_timer(timer, fx));
+        });
+    }
+}
+
+fn with_discover<R>(f: impl FnOnce(&mut Session, &mut DiscoverFx) -> R) -> Option<R> {
+    DISCOVER_SESSION.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        if guard.is_none() {
+            *guard = river_discover::atlas_session();
+        }
+        guard.as_mut().map(|session| f(session, &mut DiscoverFx))
+    })
+}
+
+fn discover_claims(id: &ContractInstanceId) -> bool {
+    DISCOVER_SESSION.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .is_some_and(|session| session.claims(id))
+    })
+}
+
+fn discover_deliver(id: &ContractInstanceId, answer: Answer<'_>) -> bool {
+    DISCOVER_SESSION.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let Some(session) = guard.as_mut() else {
+            return false;
+        };
+        if !session.claims(id) {
+            return false;
+        }
+        session.on_answer(id, answer, &mut DiscoverFx);
+        true
+    })
+}
+
+fn discover_deliver_update(id: &ContractInstanceId, update: &UpdateData<'static>) -> bool {
+    if !discover_claims(id) {
+        return false;
+    }
+    match update {
+        UpdateData::State(bytes) => discover_deliver(id, Answer::State(bytes.as_ref())),
+        UpdateData::StateAndDelta { state, .. } => {
+            discover_deliver(id, Answer::State(state.as_ref()))
+        }
+        _ => discover_deliver(id, Answer::Delta),
+    }
+}
+
+#[wasm_bindgen]
+pub fn discover_open() {
+    let _ = with_discover(|session, fx| session.open(fx));
+}
+
+#[wasm_bindgen]
+pub fn discover_close() {
+    let _ = with_discover(|session, _| session.close());
+}
+
+#[wasm_bindgen]
+pub fn discover_retry() {
+    let _ = with_discover(|session, fx| {
+        session.close();
+        session.open(fx);
+    });
+}
+
+fn availability_str(a: Availability) -> &'static str {
+    match a {
+        Availability::Live => "live",
+        Availability::Unreachable => "unreachable",
+        Availability::Stale => "stale",
+        Availability::Unknown => "unknown",
+    }
+}
+
+fn room_hit_json(hit: &RoomHit, joined: bool) -> Value {
+    let owner_bytes = bs58::decode(&hit.owner_key).into_vec().unwrap_or_default();
+    json!({
+        "id": hit.owner_key,
+        "ownerKey": hit.owner_key,
+        "name": hit.title,
+        "description": hit.snippet,
+        "tags": hit.tags,
+        "featured": hit.featured,
+        "availability": availability_str(hit.availability),
+        "addedAt": hit.added_at,
+        "lastVerifiedAt": hit.last_verified_at,
+        "avatarHue": hue_from_bytes(&owner_bytes),
+        "joined": joined,
+    })
+}
+
+fn discover_snapshot_json(joined_ids: &HashSet<String>) -> Value {
+    let view = STATE.with(|s| s.borrow().discover.clone());
+    match view {
+        DiscoverIndex::Loading => json!({ "state": "loading", "rooms": [] }),
+        DiscoverIndex::Unavailable(_) => json!({ "state": "error", "rooms": [] }),
+        DiscoverIndex::Empty => json!({ "state": "empty", "rooms": [] }),
+        DiscoverIndex::Hidden => json!({ "state": "hidden", "rooms": [] }),
+        DiscoverIndex::Ready(hits) => json!({
+            "state": "ready",
+            "rooms": hits
+                .iter()
+                .map(|hit| room_hit_json(hit, joined_ids.contains(&hit.owner_key)))
+                .collect::<Vec<_>>(),
+        }),
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Response handling
 // ---------------------------------------------------------------------------
 
@@ -501,8 +718,7 @@ async fn handle_response(result: Result<HostResponse, ClientError>) {
                 if let OutboundDelegateMsg::ApplicationMessage(app_msg) = value {
                     if let Ok(resp) = from_cbor::<ChatDelegateResponseMsg>(&app_msg.payload) {
                         if let Some(corr) = response_correlation(&resp) {
-                            let waiter =
-                                PENDING_DELEGATE.with(|m| m.borrow_mut().remove(&corr));
+                            let waiter = PENDING_DELEGATE.with(|m| m.borrow_mut().remove(&corr));
                             if let Some(tx) = waiter {
                                 let _ = tx.send(resp);
                             }
@@ -512,15 +728,13 @@ async fn handle_response(result: Result<HostResponse, ClientError>) {
             }
         }
         HostResponse::ContractResponse(contract_response) => match contract_response {
-            ContractResponse::GetResponse {
-                key, state, ..
-            } => {
+            ContractResponse::GetResponse { key, state, .. } => {
                 let id = key.id().as_bytes().to_vec();
                 let bytes = state.to_vec();
                 let waiter = PENDING_GET.with(|m| m.borrow_mut().remove(&id));
                 if let Some(tx) = waiter {
                     let _ = tx.send(Ok(bytes));
-                } else {
+                } else if !discover_deliver(key.id(), Answer::State(&bytes)) {
                     merge_network_state_for_contract(&id, &bytes);
                 }
             }
@@ -529,11 +743,15 @@ async fn handle_response(result: Result<HostResponse, ClientError>) {
                 let waiter = PENDING_GET.with(|m| m.borrow_mut().remove(&id));
                 if let Some(tx) = waiter {
                     let _ = tx.send(Err("not found".to_string()));
+                } else {
+                    let _ = discover_deliver(&instance_id, Answer::NotFound);
                 }
             }
             ContractResponse::UpdateNotification { key, update } => {
                 let id = key.id().as_bytes().to_vec();
-                apply_update_notification(&id, update);
+                if !discover_deliver_update(key.id(), &update) {
+                    apply_update_notification(&id, update);
+                }
             }
             ContractResponse::PutResponse { key } => {
                 let id = key.id().as_bytes().to_vec();
@@ -555,7 +773,9 @@ async fn handle_response(result: Result<HostResponse, ClientError>) {
             }
             ContractResponse::SubscribeResponse { key, subscribed } => {
                 let id = key.id().as_bytes().to_vec();
-                if !subscribed {
+                if discover_claims(key.id()) {
+                    // Discover pointer/index contracts are never re-seeded.
+                } else if !subscribed {
                     // Contract unknown to node: re-seed owned rooms.
                     maybe_reseed(&id);
                 }
@@ -581,7 +801,7 @@ fn merge_network_state_for_contract(contract_id: &[u8], bytes: &[u8]) {
     let Some(owner) = find_room_owner_for_contract(contract_id) else {
         return;
     };
-    let mut state: ChatRoomStateV1 = match from_cbor(bytes) {
+    let state: ChatRoomStateV1 = match from_cbor(bytes) {
         Ok(s) => s,
         Err(e) => {
             web_sys::console::warn_1(&JsValue::from_str(&format!(
@@ -608,7 +828,7 @@ fn merge_network_state_for_contract(contract_id: &[u8], bytes: &[u8]) {
         }
         let after = to_cbor(&room.room_state);
         if before != after {
-            let _ = state.post_apply_cleanup(&params);
+            room.rebuild_private_actions();
             true
         } else {
             false
@@ -666,12 +886,14 @@ fn merge_state_into_room(owner_bytes: [u8; 32], new_state: &ChatRoomStateV1) -> 
         let params = room.room_params();
         let before = to_cbor(&room.room_state);
         if let Err(e) = room.room_state.merge_from(&params, new_state) {
-            web_sys::console::warn_1(&JsValue::from_str(&format!(
-                "bridge merge failed: {e}"
-            )));
+            web_sys::console::warn_1(&JsValue::from_str(&format!("bridge merge failed: {e}")));
             return false;
         }
-        to_cbor(&room.room_state) != before
+        let changed = to_cbor(&room.room_state) != before;
+        if changed {
+            room.rebuild_private_actions();
+        }
+        changed
     })
 }
 
@@ -684,16 +906,17 @@ fn apply_delta_to_room(owner_bytes: [u8; 32], delta: ChatRoomStateV1Delta) -> bo
         let params = room.room_params();
         let parent = room.room_state.clone();
         let before = to_cbor(&parent);
-        if let Err(e) = room
-            .room_state
-            .apply_delta(&parent, &params, &Some(delta))
-        {
+        if let Err(e) = room.room_state.apply_delta(&parent, &params, &Some(delta)) {
             web_sys::console::warn_1(&JsValue::from_str(&format!(
                 "bridge delta apply failed: {e}"
             )));
             return false;
         }
-        to_cbor(&room.room_state) != before
+        let changed = to_cbor(&room.room_state) != before;
+        if changed {
+            room.rebuild_private_actions();
+        }
+        changed
     })
 }
 
@@ -782,8 +1005,13 @@ pub async fn connect(ws_url: String, auth_token: Option<String>) -> Result<(), J
                     api.disconnect("connect timeout");
                 }
             });
-            set_status(Status::Error, Some("WebSocket connection failed or timed out".into()));
-            Err(JsValue::from_str("WebSocket connection failed or timed out"))
+            set_status(
+                Status::Error,
+                Some("WebSocket connection failed or timed out".into()),
+            );
+            Err(JsValue::from_str(
+                "WebSocket connection failed or timed out",
+            ))
         }
     }
 }
@@ -841,6 +1069,8 @@ async fn load_rooms() {
         }
     };
 
+    load_outbound_dms().await;
+
     let mut owners: Vec<VerifyingKey> = Vec::new();
     for key in keys {
         if let Some(owner) = stored_rooms::parse_room_storage_key(key.as_bytes()) {
@@ -850,11 +1080,7 @@ async fn load_rooms() {
     // Load rooms_meta for current room / order.
     if let Ok((Some(meta_bytes), _)) = delegate_get_versioned(ROOMS_META_KEY).await {
         if let Ok(meta) = stored_rooms::decode_rooms_meta(&meta_bytes) {
-            let order: Vec<[u8; 32]> = meta
-                .room_order
-                .iter()
-                .map(|vk| vk.to_bytes())
-                .collect();
+            let order: Vec<[u8; 32]> = meta.room_order.iter().map(|vk| vk.to_bytes()).collect();
             let current = meta.current_room_key.map(|vk| vk.to_bytes());
             STATE.with(|s| {
                 let mut s = s.borrow_mut();
@@ -926,12 +1152,23 @@ async fn load_rooms() {
     notify_change();
 
     // Subscribe/GET each room from the network.
-    let owners: Vec<VerifyingKey> = STATE.with(|s| {
-        s.borrow().rooms.values().map(|r| r.owner_vk).collect()
-    });
+    let owners: Vec<VerifyingKey> =
+        STATE.with(|s| s.borrow().rooms.values().map(|r| r.owner_vk).collect());
     for owner in owners {
         let contract_key = contract_key_for(&owner);
         let _ = send_get_subscribe(&contract_key, true).await;
+    }
+}
+
+async fn load_outbound_dms() {
+    let Ok((Some(bytes), _)) = delegate_get_versioned(OUTBOUND_DMS_STORAGE_KEY).await else {
+        return;
+    };
+    match from_cbor::<OutboundDmStore>(&bytes) {
+        Ok(store) => STATE.with(|s| s.borrow_mut().outbound_dms = store),
+        Err(e) => web_sys::console::warn_1(&JsValue::from_str(&format!(
+            "bridge: outbound DM store decode failed: {e}"
+        ))),
     }
 }
 
@@ -1005,8 +1242,7 @@ async fn send_delta(owner: &VerifyingKey, delta: ChatRoomStateV1Delta) -> Result
     let delta_bytes = to_cbor(&delta);
     let id = contract_key.id().as_bytes().to_vec();
     let (tx, rx) = oneshot::channel();
-    PENDING_UPDATE
-        .with(|m| m.borrow_mut().entry(id.clone()).or_default().push(tx));
+    PENDING_UPDATE.with(|m| m.borrow_mut().entry(id.clone()).or_default().push(tx));
     let request = ContractRequest::Update {
         key: contract_key,
         data: UpdateData::Delta(delta_bytes.into()),
@@ -1021,7 +1257,9 @@ async fn send_delta(owner: &VerifyingKey, delta: ChatRoomStateV1Delta) -> Result
 // Operations
 // ---------------------------------------------------------------------------
 
-fn open_admission_policy(max_recent_messages: usize) -> river_core::room_state::provisional::PublicRoomPolicy {
+fn open_admission_policy(
+    max_recent_messages: usize,
+) -> river_core::room_state::provisional::PublicRoomPolicy {
     use river_core::room_state::provisional::{
         PowPolicy, PublicRoomPolicy, MAX_PROVISIONAL_MESSAGES_CEILING,
     };
@@ -1164,8 +1402,14 @@ fn build_new_room_state(
             Some((0, secret)),
             &std::collections::BTreeSet::new(),
         );
-        room_state.secrets.member_key_wraps.extend(distribution.wraps);
-        room_state.secrets.encrypted_secrets_v2.extend(distribution.blobs);
+        room_state
+            .secrets
+            .member_key_wraps
+            .extend(distribution.wraps);
+        room_state
+            .secrets
+            .encrypted_secrets_v2
+            .extend(distribution.blobs);
     }
     Ok((room_state, room_secret))
 }
@@ -1178,8 +1422,7 @@ pub async fn create_room(input_json: String) -> Result<String, JsValue> {
 }
 
 async fn create_room_inner(input_json: String) -> Result<String, String> {
-    let input: Value =
-        serde_json::from_str(&input_json).map_err(|e| format!("bad input: {e}"))?;
+    let input: Value = serde_json::from_str(&input_json).map_err(|e| format!("bad input: {e}"))?;
     let name = input
         .get("name")
         .and_then(Value::as_str)
@@ -1198,7 +1441,10 @@ async fn create_room_inner(input_json: String) -> Result<String, String> {
         .get("isPrivate")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let admission = input.get("admission").and_then(Value::as_str).unwrap_or("invite_only");
+    let admission = input
+        .get("admission")
+        .and_then(Value::as_str)
+        .unwrap_or("invite_only");
     let open_admission = !is_private && (admission == "open" || admission == "proof_of_work");
     let max_members = input
         .get("maxMembers")
@@ -1208,8 +1454,14 @@ async fn create_room_inner(input_json: String) -> Result<String, String> {
     let mut rng = rand::thread_rng();
     let signing_key = SigningKey::generate(&mut rng);
     let owner_vk = signing_key.verifying_key();
-    let (room_state, room_secret) =
-        build_new_room_state(&signing_key, &name, &nickname, is_private, open_admission, max_members)?;
+    let (room_state, room_secret) = build_new_room_state(
+        &signing_key,
+        &name,
+        &nickname,
+        is_private,
+        open_admission,
+        max_members,
+    )?;
     let params = ChatRoomParametersV1 { owner: owner_vk };
     let contract_key = contract_key_for(&owner_vk);
     let normalized = room_state
@@ -1292,14 +1544,13 @@ fn append_message(
     room.room_state
         .apply_delta(&parent, &params, &Some(delta.clone()))
         .map_err(|e| format!("apply delta failed: {e}"))?;
+    room.rebuild_private_actions();
     private::refuse_if_dropped(&room.room_state, &id)?;
     // Send the update on a detached task; local state is already applied.
     let owner = *owner;
     spawn_local(async move {
         if let Err(e) = send_delta(&owner, delta).await {
-            web_sys::console::warn_1(&JsValue::from_str(&format!(
-                "bridge: update failed: {e}"
-            )));
+            web_sys::console::warn_1(&JsValue::from_str(&format!("bridge: update failed: {e}")));
         }
         let _ = save_room_to_delegate(&owner).await;
     });
@@ -1488,6 +1739,468 @@ async fn delete_message_inner(room_id: String, message_id: String) -> Result<(),
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// Direct messages (in-room, end-to-end encrypted)
+// ---------------------------------------------------------------------------
+
+fn upsert_outbound_entry(store: &mut OutboundDmStore, entry: OutboundDmEntry) {
+    store.entries.retain(|e| {
+        !(e.room_owner_vk == entry.room_owner_vk
+            && e.recipient == entry.recipient
+            && e.purge_token == entry.purge_token)
+    });
+    store.entries.push(entry.clone());
+    let mut pair: Vec<(usize, u64)> = store
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| {
+            e.room_owner_vk == entry.room_owner_vk
+                && e.sender == entry.sender
+                && e.recipient == entry.recipient
+        })
+        .map(|(i, e)| (i, e.timestamp))
+        .collect();
+    if pair.len() > MAX_DM_MESSAGES_PER_PAIR {
+        pair.sort_by_key(|(_, ts)| *ts);
+        let drop_count = pair.len() - MAX_DM_MESSAGES_PER_PAIR;
+        let drop_idx: HashSet<usize> = pair.into_iter().take(drop_count).map(|(i, _)| i).collect();
+        let mut idx = 0;
+        store.entries.retain(|_| {
+            let keep = !drop_idx.contains(&idx);
+            idx += 1;
+            keep
+        });
+    }
+    store.entries.sort_by(|a, b| {
+        a.room_owner_vk
+            .cmp(&b.room_owner_vk)
+            .then_with(|| a.recipient.cmp(&b.recipient))
+            .then_with(|| a.purge_token.0.cmp(&b.purge_token.0))
+    });
+}
+
+async fn persist_outbound_dm(entry: OutboundDmEntry) -> Result<(), String> {
+    STATE.with(|s| {
+        let mut st = s.borrow_mut();
+        let mut store = st.outbound_dms.clone();
+        upsert_outbound_entry(&mut store, entry.clone());
+        st.outbound_dms = store;
+    });
+    delegate_update(OUTBOUND_DMS_STORAGE_KEY, 8, |current| {
+        let mut store = match current {
+            Some(bytes) => from_cbor::<OutboundDmStore>(bytes).unwrap_or_default(),
+            None => OutboundDmStore::default(),
+        };
+        upsert_outbound_entry(&mut store, entry.clone());
+        Ok(Some(to_cbor(&store)))
+    })
+    .await
+}
+
+#[wasm_bindgen]
+pub async fn send_dm(room_id: String, member_id: String, text: String) -> Result<(), JsValue> {
+    send_dm_inner(room_id, member_id, text)
+        .await
+        .map_err(|e| JsValue::from_str(&e))
+}
+
+async fn send_dm_inner(room_id: String, member_id: String, text: String) -> Result<(), String> {
+    let owner = parse_room_id(&room_id)?;
+    let recipient = parse_member_id(&member_id)?;
+    let trimmed = text.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("message is empty".into());
+    }
+    let (entry, delta) = with_room_mut(&room_id, |room| {
+        let sk = room
+            .self_sk
+            .clone()
+            .ok_or("this room has no local signing key")?;
+        let self_vk = sk.verifying_key();
+        let self_id = MemberId::from(&self_vk);
+        if self_id == recipient {
+            return Err("Cannot DM yourself.".into());
+        }
+        let params = room.room_params();
+        let is_member = self_id == params.owner_id()
+            || room
+                .room_state
+                .members
+                .members
+                .iter()
+                .any(|m| m.member.id() == self_id);
+        if !is_member {
+            return Err("You are not currently a member of this room.".into());
+        }
+        let peer_vk = if recipient == params.owner_id() {
+            params.owner
+        } else {
+            room.room_state
+                .members
+                .members
+                .iter()
+                .find(|m| m.member.id() == recipient)
+                .map(|m| m.member.member_vk)
+                .ok_or("Recipient is not currently a member of the room.")?
+        };
+        let peer_kem_key = room
+            .room_state
+            .member_info
+            .kem_public_key_of(recipient)
+            .map(<[u8]>::to_vec)
+            .ok_or(
+                "This member has not published a post-quantum key yet, so a direct message \
+                 cannot be sent to them.",
+            )?;
+        let body_bytes = encode_body(&DirectMessageBody::Text {
+            text: trimmed.clone(),
+        })?;
+        let now = unix_now_secs();
+        let auth = compose_direct_message(
+            &sk,
+            &peer_vk,
+            Some(peer_kem_key.as_slice()),
+            &owner,
+            now,
+            now,
+            &body_bytes,
+        )?;
+        let token = auth.purge_token();
+        let timestamp = auth.message.timestamp;
+        let signature = auth.sender_signature;
+        let delta = ChatRoomStateV1Delta {
+            direct_messages: Some(DirectMessagesDelta {
+                new_messages: vec![auth],
+                advanced_purges: Vec::new(),
+            }),
+            ..Default::default()
+        };
+        let parent = room.room_state.clone();
+        room.room_state
+            .apply_delta(&parent, &params, &Some(delta.clone()))
+            .map_err(|e| format!("apply delta failed: {e}"))?;
+        let landed = room
+            .room_state
+            .direct_messages
+            .messages
+            .iter()
+            .any(|m| m.sender_signature == signature);
+        if !landed {
+            return Err(
+                "The room would drop this direct message (the recipient may no longer be a member)."
+                    .into(),
+            );
+        }
+        room.rebuild_private_actions();
+        let entry = OutboundDmEntry {
+            room_owner_vk: owner.to_bytes(),
+            sender: self_id,
+            recipient,
+            purge_token: token,
+            timestamp,
+            plaintext: trimmed.clone(),
+        };
+        Ok((entry, delta))
+    })?;
+    if let Err(e) = persist_outbound_dm(entry).await {
+        web_sys::console::warn_1(&JsValue::from_str(&format!(
+            "better-river bridge: failed to persist outbound DM: {e}"
+        )));
+    }
+    notify_change();
+    spawn_local(async move {
+        let _ = send_delta(&owner, delta).await;
+        let _ = save_room_to_delegate(&owner).await;
+    });
+    Ok(())
+}
+
+fn token_hex(token: &PurgeToken) -> String {
+    token.0.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn decode_dm_text(room: &RoomRecord, msg: &AuthorizedDirectMessage) -> String {
+    let Some(sk) = room.self_sk.as_ref() else {
+        return "unable to decrypt".to_string();
+    };
+    match open_direct_message_in(&room.room_state, &room.owner_vk, sk, msg) {
+        Ok(bytes) => match decode_body(&bytes) {
+            Ok(DirectMessageBody::Text { text }) => text,
+            Ok(DirectMessageBody::Invite(payload)) => match payload.personal_message {
+                Some(msg) if !msg.trim().is_empty() => format!("[Invitation] {}", msg.trim()),
+                _ => "[Invitation]".to_string(),
+            },
+            Err(_) => "unable to decode message".to_string(),
+        },
+        Err(_) => "unable to decrypt".to_string(),
+    }
+}
+
+fn dm_threads_json(rooms: &[RoomRecord], outbound: &OutboundDmStore) -> Vec<Value> {
+    let mut threads = Vec::new();
+    for room in rooms {
+        let Some(self_vk) = room.self_vk() else {
+            continue;
+        };
+        let self_id = MemberId::from(&self_vk);
+        let purged: HashSet<PurgeToken> = room
+            .room_state
+            .direct_messages
+            .purges
+            .iter()
+            .flat_map(|envelope| envelope.state.purged.iter().copied())
+            .collect();
+        let mut by_peer: BTreeMap<MemberId, Vec<(u64, Value)>> = BTreeMap::new();
+        for msg in &room.room_state.direct_messages.messages {
+            let token = msg.purge_token();
+            if purged.contains(&token) {
+                continue;
+            }
+            let sender = msg.message.sender;
+            let recipient = msg.message.recipient;
+            let peer = if sender == self_id && recipient != self_id {
+                recipient
+            } else if recipient == self_id && sender != self_id {
+                sender
+            } else {
+                continue;
+            };
+            let body = if sender == self_id {
+                outbound
+                    .entries
+                    .iter()
+                    .find(|e| {
+                        e.room_owner_vk == room.owner_vk.to_bytes()
+                            && e.sender == sender
+                            && e.recipient == recipient
+                            && e.purge_token == token
+                    })
+                    .map(|e| e.plaintext.clone())
+                    .unwrap_or_else(|| "sent — ciphertext only".to_string())
+            } else {
+                decode_dm_text(room, msg)
+            };
+            let timestamp = msg.message.timestamp.saturating_mul(1000);
+            by_peer.entry(peer).or_default().push((
+                timestamp,
+                json!({
+                    "id": token_hex(&token),
+                    "senderId": member_id_string(&sender),
+                    "body": body,
+                    "timestamp": timestamp,
+                }),
+            ));
+        }
+        for (peer, mut messages) in by_peer {
+            messages.sort_by_key(|(ts, _)| *ts);
+            let last_activity = messages.last().map(|(ts, _)| *ts).unwrap_or(0);
+            let messages: Vec<Value> = messages.into_iter().map(|(_, m)| m).collect();
+            threads.push(json!({
+                "roomId": room_id_of(&room.owner_vk),
+                "memberId": member_id_string(&peer),
+                "messages": messages,
+                "lastActivityAt": last_activity,
+            }));
+        }
+    }
+    threads
+}
+
+// ---------------------------------------------------------------------------
+// Join a public room from Discover (proof-of-work admission)
+// ---------------------------------------------------------------------------
+
+fn set_join(join: Option<JoinState>) {
+    STATE.with(|s| s.borrow_mut().join = join);
+    notify_change();
+}
+
+#[wasm_bindgen]
+pub async fn join_public_room(
+    owner_id: String,
+    nickname: String,
+    first_message: String,
+) -> Result<String, JsValue> {
+    let result = join_public_room_inner(owner_id, nickname, first_message).await;
+    set_join(None);
+    result.map_err(|e| JsValue::from_str(&e))
+}
+
+async fn join_public_room_inner(
+    owner_id: String,
+    nickname: String,
+    first_message: String,
+) -> Result<String, String> {
+    let owner = parse_room_id(&owner_id)?;
+    if STATE.with(|s| s.borrow().rooms.contains_key(&owner.to_bytes())) {
+        return Err("You are already a member of this room.".into());
+    }
+    let nickname = {
+        let n = nickname.trim().to_string();
+        if n.is_empty() {
+            "Member".to_string()
+        } else {
+            n
+        }
+    };
+    let first_message = {
+        let m = first_message.trim().to_string();
+        if m.is_empty() {
+            "Joined the room".to_string()
+        } else {
+            m
+        }
+    };
+    let state = fetch_contract_state(&owner).await?;
+    let config = &state.configuration.configuration;
+    if config.privacy_mode != PrivacyMode::Public || !admits_by_pow(config) {
+        return Err(
+            "This room is not open to join without an invitation. Ask a member for an invite code."
+                .into(),
+        );
+    }
+    if first_message.len() > config.max_message_size {
+        return Err(format!(
+            "The message is longer than the room allows ({} bytes).",
+            config.max_message_size
+        ));
+    }
+    let params = ChatRoomParametersV1 { owner };
+    let mut rng = rand::thread_rng();
+    let signing_key = SigningKey::generate(&mut rng);
+    let member_vk = signing_key.verifying_key();
+    let member_id = MemberId::from(&member_vk);
+    let req = match admission_status(&state, &params, &member_vk, None, now_system_time()) {
+        AdmissionStatus::NeedsAdmission {
+            requirements: AdmissionRequirements::Open { pow: Some(req), .. },
+            ..
+        } => req,
+        AdmissionStatus::Banned => return Err("You are banned from this room.".into()),
+        AdmissionStatus::NeedsAdmission { .. } => return Err(
+            "This room is not open to join without an invitation. Ask a member for an invite code."
+                .into(),
+        ),
+        AdmissionStatus::Owner | AdmissionStatus::Member | AdmissionStatus::Provisional => {
+            return Err("You are already a member of this room.".into())
+        }
+    };
+
+    set_join(Some(JoinState {
+        owner_id: owner_id.clone(),
+        phase: "solving",
+        tried: 0,
+        expected: req.expected_hashes,
+    }));
+    let mut solver = PowSolver::new(&owner, &member_vk, &req, req.difficulty_bits);
+    let mut last_report = 0.0f64;
+    let nonce = loop {
+        match solver.step(8_192) {
+            PowStep::Found { nonce, .. } => break nonce,
+            PowStep::Progress { tried, expected } => {
+                let now = now_millis();
+                if now - last_report >= 200.0 {
+                    last_report = now;
+                    set_join(Some(JoinState {
+                        owner_id: owner_id.clone(),
+                        phase: "solving",
+                        tried,
+                        expected,
+                    }));
+                }
+                sleep(0).await;
+            }
+        }
+    };
+
+    set_join(Some(JoinState {
+        owner_id: owner_id.clone(),
+        phase: "submitting",
+        tried: 0,
+        expected: req.expected_hashes,
+    }));
+
+    let prog_member = ProvisionalMember {
+        member_vk,
+        evidence: AdmissionEvidence::Pow { nonce },
+    };
+    let entry_signature = signing_key.sign(&provisional_signing_bytes(&owner, &prog_member));
+    let entry = assemble_provisional(prog_member, entry_signature);
+
+    let next_version = state
+        .member_info
+        .member_info
+        .iter()
+        .filter(|i| i.member_info.member_id == member_id)
+        .map(|i| i.member_info.version)
+        .max()
+        .map_or(1, |v| v + 1);
+    let mut record = MemberInfo::new_public(member_id, next_version, nickname.clone());
+    record.kem_public_key = river_core::pq_kem::published_kem_public_key(&signing_key);
+    let info = AuthorizedMemberInfo::new_with_member_key(record, &signing_key);
+
+    let now = private::now_signed();
+    let first_time = private::send_time(now, private::newest_message_time(&state, now));
+    let message = AuthorizedMessageV1::new(
+        MessageV1 {
+            room_owner: MemberId::from(&owner),
+            author: member_id,
+            content: RoomMessageBody::public(first_message),
+            time: first_time,
+        },
+        &signing_key,
+    );
+    let message_id = message.id();
+    let delta = admission_delta(&state, &params, &entry, info.clone(), message);
+    let mut state_after = state.clone();
+    state_after
+        .apply_delta(&state, &params, &Some(delta.clone()))
+        .map_err(|e| format!("join delta failed: {e}"))?;
+    let kept = state_after
+        .provisional
+        .entries
+        .iter()
+        .any(|e| e.provisional.member_vk == member_vk)
+        && state_after
+            .recent_messages
+            .messages
+            .iter()
+            .any(|m| m.id() == message_id);
+    if !kept {
+        return Err("This room has no free spot for a new person right now. Try again later, or ask a member for an invitation.".into());
+    }
+    state_after.recent_messages.rebuild_actions_state();
+
+    let contract_key = contract_key_for(&owner);
+    let room_record = RoomRecord {
+        owner_vk: owner,
+        room_state: state_after,
+        self_sk: Some(signing_key),
+        self_vk: Some(member_vk),
+        contract_key,
+        last_read_message_id: None,
+        self_authorized_member: None,
+        invite_chain: Vec::new(),
+        self_member_info: Some(info),
+        self_nickname: Some(nickname),
+        previous_contract_key: None,
+        rekey_merge: None,
+        own_purges: None,
+        invitation_secrets: BTreeMap::new(),
+    };
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.rooms.insert(owner.to_bytes(), room_record);
+        s.current = Some(owner.to_bytes());
+    });
+    notify_change();
+    save_room_to_delegate(&owner).await?;
+    save_current_room_to_meta(&owner).await;
+    send_delta(&owner, delta).await?;
+    let _ = send_get_subscribe(&contract_key, true).await;
+    Ok(room_id_of(&owner))
+}
+
 #[wasm_bindgen]
 pub async fn set_nickname(room_id: String, nickname: String) -> Result<(), JsValue> {
     set_nickname_inner(room_id, nickname)
@@ -1507,7 +2220,11 @@ async fn set_nickname_inner(room_id: String, nickname: String) -> Result<(), Str
             .clone()
             .ok_or("this room has no local signing key")?;
         let self_id = MemberId::from(&sk.verifying_key());
-        let max = room.room_state.configuration.configuration.max_nickname_size;
+        let max = room
+            .room_state
+            .configuration
+            .configuration
+            .max_nickname_size;
         if trimmed.len() > max {
             return Err(format!("nickname is longer than {max} bytes"));
         }
@@ -1541,6 +2258,7 @@ async fn set_nickname_inner(room_id: String, nickname: String) -> Result<(), Str
         room.room_state
             .apply_delta(&parent, &params, &Some(delta.clone()))
             .map_err(|e| format!("apply delta failed: {e}"))?;
+        room.rebuild_private_actions();
         room.self_member_info = Some(authorized);
         room.self_nickname = Some(trimmed.clone());
         Ok(delta)
@@ -1560,10 +2278,39 @@ pub async fn update_room_display(
     description: String,
     admission: Option<String>,
     max_members: Option<u32>,
+    privacy: Option<String>,
 ) -> Result<(), JsValue> {
-    update_room_display_inner(room_id, name, description, admission, max_members)
+    update_room_display_inner(room_id, name, description, admission, max_members, privacy)
         .await
         .map_err(|e| JsValue::from_str(&e))
+}
+
+fn build_self_info(
+    room: &RoomRecord,
+    sk: &SigningKey,
+    self_id: MemberId,
+    sealed: SealedBytes,
+) -> Result<AuthorizedMemberInfo, String> {
+    let existing = room.room_state.member_info.canonical(self_id);
+    let version = existing
+        .map(|i| {
+            i.member_info
+                .version
+                .checked_add(1)
+                .ok_or_else(|| "member info version overflow".to_string())
+        })
+        .transpose()?
+        .unwrap_or(0);
+    let info = MemberInfo {
+        member_id: self_id,
+        version,
+        preferred_nickname: sealed,
+        deputies: existing
+            .map(|i| i.member_info.deputies.clone())
+            .unwrap_or_default(),
+        kem_public_key: river_core::pq_kem::published_kem_public_key(sk),
+    };
+    Ok(AuthorizedMemberInfo::new_with_member_key(info, sk))
 }
 
 async fn update_room_display_inner(
@@ -1572,6 +2319,7 @@ async fn update_room_display_inner(
     description: String,
     admission: Option<String>,
     max_members: Option<u32>,
+    privacy: Option<String>,
 ) -> Result<(), String> {
     let owner = parse_room_id(&room_id)?;
     let trimmed_name = name.trim().to_string();
@@ -1587,37 +2335,164 @@ async fn update_room_display_inner(
         if sk.verifying_key() != owner {
             return Err("only the room owner can change room details".into());
         }
-        let cfg = &room.room_state.configuration.configuration;
-        if trimmed_name.len() > cfg.max_room_name {
-            return Err(format!("room name is longer than {} bytes", cfg.max_room_name));
+        let held = room.room_state.configuration.configuration.clone();
+        let params = room.room_params();
+        if trimmed_name.len() > held.max_room_name {
+            return Err(format!(
+                "room name is longer than {} bytes",
+                held.max_room_name
+            ));
         }
-        if trimmed_desc.len() > cfg.max_room_description {
-            return Err(format!("room description is longer than {} bytes", cfg.max_room_description));
+        if trimmed_desc.len() > held.max_room_description {
+            return Err(format!(
+                "room description is longer than {} bytes",
+                held.max_room_description
+            ));
         }
-        let secrets = room.secrets();
-        let sealed_name =
-            private::seal_field_for_room(&room.room_state, &secrets, trimmed_name.as_bytes())?;
-        let sealed_desc = if trimmed_desc.is_empty() {
-            None
-        } else {
-            Some(private::seal_field_for_room(
-                &room.room_state,
-                &secrets,
-                trimmed_desc.as_bytes(),
-            )?)
+        let current_private = held.privacy_mode == PrivacyMode::Private;
+        let want_private = match privacy.as_deref() {
+            None => current_private,
+            Some("private") => true,
+            Some("public") => false,
+            Some(other) => return Err(format!("unknown privacy mode: {other}")),
         };
-        let mut next = cfg.clone();
+
+        let self_id = MemberId::from(&sk.verifying_key());
+        let self_nick = room
+            .self_nickname
+            .clone()
+            .or_else(|| nickname_display(&room.room_state, &room.secrets(), &self_id))
+            .unwrap_or_else(|| "Owner".to_string());
+
+        let mut next = held.clone();
         next.configuration_version = next.configuration_version.saturating_add(1);
-        next.display.name = sealed_name;
-        next.display.description = sealed_desc;
         if let Some(max_members) = max_members {
             if max_members < 2 {
                 return Err("max members must be at least 2".into());
             }
             next.max_members = max_members as usize;
         }
-        if let Some(admission) = admission.as_deref() {
-            if next.privacy_mode == PrivacyMode::Public {
+
+        let mut delta = ChatRoomStateV1Delta::default();
+        let mut new_secret: Option<(u32, [u8; 32])> = None;
+        let mut new_self_info: Option<AuthorizedMemberInfo> = None;
+
+        if want_private {
+            if current_private {
+                let secrets = room.secrets();
+                let sealed_name = private::seal_field_for_room(
+                    &room.room_state,
+                    &secrets,
+                    trimmed_name.as_bytes(),
+                )?;
+                let sealed_desc = if trimmed_desc.is_empty() {
+                    None
+                } else {
+                    Some(private::seal_field_for_room(
+                        &room.room_state,
+                        &secrets,
+                        trimmed_desc.as_bytes(),
+                    )?)
+                };
+                next.display.name = sealed_name;
+                next.display.description = sealed_desc;
+                next.public_admission = None;
+            } else {
+                // Public -> private: create a fresh secret version, seal the
+                // display metadata and the owner's nickname, and distribute
+                // the secret to every current member.
+                let version = room
+                    .room_state
+                    .secrets
+                    .versions
+                    .iter()
+                    .map(|v| v.record.version)
+                    .max()
+                    .map(|v| {
+                        v.checked_add(1)
+                            .ok_or_else(|| "secret version overflow".to_string())
+                    })
+                    .transpose()?
+                    .unwrap_or(0);
+                let secret = river_core::ecies::generate_room_secret();
+                let sealed = |plain: &[u8]| river_core::ecies::seal_bytes(plain, &secret, version);
+                next.privacy_mode = PrivacyMode::Private;
+                next.public_admission = None;
+                next.display = RoomDisplayMetadata {
+                    name: sealed(trimmed_name.as_bytes()),
+                    description: if trimmed_desc.is_empty() {
+                        None
+                    } else {
+                        Some(sealed(trimmed_desc.as_bytes()))
+                    },
+                };
+                let info = build_self_info(room, &sk, self_id, sealed(self_nick.as_bytes()))?;
+                let mut working_state = room.room_state.clone();
+                {
+                    let parent = working_state.clone();
+                    working_state
+                        .member_info
+                        .apply_delta(&parent, &params, &Some(vec![info.clone()]))
+                        .map_err(|e| {
+                            format!("could not publish the owner's encryption key: {e}")
+                        })?;
+                }
+                if !river_core::pq_secrets::owner_holds_key(&sk, &working_state) {
+                    return Err(
+                        "The owner's encryption key could not be published in this room; \
+                         cannot make the room private."
+                            .into(),
+                    );
+                }
+                let excluded: BTreeSet<MemberId> = working_state
+                    .members
+                    .banned_member_ids(
+                        &working_state.ban_evidence,
+                        &working_state.bans,
+                        &working_state.member_info,
+                        &params,
+                    )
+                    .into_iter()
+                    .collect();
+                let distribution = river_core::pq_secrets::owner_distribution(
+                    &sk,
+                    &working_state,
+                    Some((version, &secret)),
+                    &excluded,
+                );
+                if distribution.owner_key_pending {
+                    return Err(
+                        "The owner's encryption key could not be published in this room; \
+                         cannot make the room private."
+                            .into(),
+                    );
+                }
+                let version_record = SecretVersionRecordV1 {
+                    version,
+                    cipher_spec: river_core::room_state::privacy::RoomCipherSpec::Aes256Gcm,
+                    created_at: private::now_signed(),
+                };
+                delta.secrets = Some(SecretsDelta {
+                    current_version: Some(version),
+                    new_versions: vec![AuthorizedSecretVersionRecord::new(version_record, &sk)],
+                    new_encrypted_secrets: Vec::new(),
+                    new_encrypted_secrets_v2: distribution.blobs,
+                    new_member_key_wraps: distribution.wraps,
+                });
+                delta.member_info = Some(vec![info.clone()]);
+                new_secret = Some((version, secret));
+                new_self_info = Some(info);
+            }
+        } else {
+            // Public (already public, or switching private -> public).
+            next.privacy_mode = PrivacyMode::Public;
+            next.display.name = SealedBytes::public(trimmed_name.as_bytes().to_vec());
+            next.display.description = if trimmed_desc.is_empty() {
+                None
+            } else {
+                Some(SealedBytes::public(trimmed_desc.as_bytes().to_vec()))
+            };
+            if let Some(admission) = admission.as_deref() {
                 match admission {
                     "open" | "proof_of_work" => {
                         if next.public_admission.is_none() {
@@ -1631,18 +2506,37 @@ async fn update_room_display_inner(
                     }
                     _ => return Err(format!("unknown admission policy: {admission}")),
                 }
+            } else if current_private {
+                next.public_admission = None;
+            }
+            if current_private {
+                let info = build_self_info(
+                    room,
+                    &sk,
+                    self_id,
+                    SealedBytes::public(self_nick.as_bytes().to_vec()),
+                )?;
+                delta.member_info = Some(vec![info.clone()]);
+                new_self_info = Some(info);
             }
         }
-        let authorized = AuthorizedConfigurationV1::new(next, &sk);
-        let delta = ChatRoomStateV1Delta {
-            configuration: Some(authorized),
-            ..Default::default()
-        };
-        let params = room.room_params();
+
+        next.normalize_for_signing(&held, &params);
+        if let Some(reason) = next.signing_refusal(&params) {
+            return Err(reason);
+        }
+        delta.configuration = Some(AuthorizedConfigurationV1::new(next, &sk));
         let parent = room.room_state.clone();
         room.room_state
             .apply_delta(&parent, &params, &Some(delta.clone()))
             .map_err(|e| format!("apply delta failed: {e}"))?;
+        if let Some((version, secret)) = new_secret {
+            room.invitation_secrets.insert(version, secret);
+        }
+        if let Some(info) = new_self_info {
+            room.self_member_info = Some(info);
+        }
+        room.rebuild_private_actions();
         Ok(delta)
     })?;
     notify_change();
@@ -1705,8 +2599,7 @@ async fn fetch_contract_state(owner: &VerifyingKey) -> Result<ChatRoomStateV1, S
     let contract_key = contract_key_for(owner);
     let id = contract_key.id().as_bytes().to_vec();
     let (tx, rx) = oneshot::channel();
-    PENDING_GET
-        .with(|m| m.borrow_mut().insert(id.clone(), tx));
+    PENDING_GET.with(|m| m.borrow_mut().insert(id.clone(), tx));
     let request = ContractRequest::Get {
         key: *contract_key.id(),
         return_contract_code: false,
@@ -1911,8 +2804,8 @@ fn message_preview(
     secrets: &HashMap<u32, [u8; 32]>,
     message: &river_core::room_state::message::MessageV1,
 ) -> (String, String) {
-    let author = nickname_display(state, secrets, &message.author)
-        .unwrap_or_else(|| "Unknown".to_string());
+    let author =
+        nickname_display(state, secrets, &message.author).unwrap_or_else(|| "Unknown".to_string());
     let preview = decode_body_text(&message.content, secrets)
         .and_then(|(content_type, data)| {
             use river_core::room_state::content::*;
@@ -1965,7 +2858,10 @@ fn build_room_json(record: &RoomRecord) -> Value {
             });
     }
     let name_of = |id: &MemberId| -> String {
-        nicknames.get(id).cloned().unwrap_or_else(|| "Unknown".to_string())
+        nicknames
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| "Unknown".to_string())
     };
     let banned = state.members.banned_member_ids(
         &state.ban_evidence,
@@ -2031,11 +2927,7 @@ fn build_room_json(record: &RoomRecord) -> Value {
                     let text = TextContentV1::decode(&data)
                         .map(|t| t.text)
                         .unwrap_or_else(|_| "[unreadable message]".to_string());
-                    let body = actions
-                        .edited_content
-                        .get(&id)
-                        .cloned()
-                        .unwrap_or(text);
+                    let body = actions.edited_content.get(&id).cloned().unwrap_or(text);
                     ("message", body, None)
                 }
                 CONTENT_TYPE_REPLY => {
@@ -2146,7 +3038,10 @@ fn build_room_json(record: &RoomRecord) -> Value {
 }
 
 fn hue_from_bytes(bytes: &[u8]) -> u32 {
-    (bytes.iter().fold(0u32, |acc, b| acc.wrapping_mul(31).wrapping_add(*b as u32))) % 360
+    (bytes
+        .iter()
+        .fold(0u32, |acc, b| acc.wrapping_mul(31).wrapping_add(*b as u32)))
+        % 360
 }
 
 fn hue_from_id(id: &MemberId) -> u32 {
@@ -2154,7 +3049,7 @@ fn hue_from_id(id: &MemberId) -> u32 {
 }
 
 fn build_snapshot() -> Value {
-    let (status, error, loaded, current, rooms) = STATE.with(|s| {
+    let (status, error, loaded, current, rooms, outbound, join) = STATE.with(|s| {
         let s = s.borrow();
         (
             s.status.as_str().to_string(),
@@ -2162,9 +3057,21 @@ fn build_snapshot() -> Value {
             s.loaded,
             s.current,
             s.rooms.values().cloned().collect::<Vec<_>>(),
+            s.outbound_dms.clone(),
+            s.join.as_ref().map(|j| {
+                json!({
+                    "ownerId": j.owner_id,
+                    "phase": j.phase,
+                    "tried": j.tried,
+                    "expected": j.expected,
+                })
+            }),
         )
     });
     let rooms_json: Vec<Value> = rooms.iter().map(build_room_json).collect();
+    let joined_ids: HashSet<String> = rooms.iter().map(|r| room_id_of(&r.owner_vk)).collect();
+    let dm_threads = dm_threads_json(&rooms, &outbound);
+    let discover = discover_snapshot_json(&joined_ids);
     let current_room_id = current.and_then(|bytes| {
         rooms
             .iter()
@@ -2194,6 +3101,9 @@ fn build_snapshot() -> Value {
         "currentRoomId": current_room_id,
         "self": self_identity,
         "rooms": rooms_json,
+        "dmThreads": dm_threads,
+        "discover": discover,
+        "join": join,
     })
 }
 
@@ -2202,6 +3112,10 @@ pub fn hello() -> String {
     format!(
         "bridge ok: delegate {} contract {}",
         delegate_key().encode(),
-        b58(contract_key_for(&SigningKey::from_bytes(&[1u8; 32]).verifying_key()).id().as_bytes())
+        b58(
+            contract_key_for(&SigningKey::from_bytes(&[1u8; 32]).verifying_key())
+                .id()
+                .as_bytes()
+        )
     )
 }

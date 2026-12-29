@@ -13,7 +13,6 @@ import { Button } from '@better-river/ui/components/button'
 import { useAppStore } from '#/lib/store'
 import type { DiscoverRoom } from '#/lib/types'
 import {
-  admissionLabel,
   avatarStyle,
   compactNumber,
   formatRelative,
@@ -25,11 +24,10 @@ export function DiscoverRoomCard({ room }: { room: DiscoverRoom }) {
   const store = useAppStore()
   const navigate = useNavigate()
 
-  const existingRoom = store.rooms.find(
-    (candidate) => candidate.id === `joined-${room.id}` || candidate.id === room.id,
-  )
+  const existingRoom = store.rooms.find((candidate) => candidate.id === room.id)
   const isJoined = room.joined || Boolean(existingRoom)
-  const isInviteOnly = !isJoined && room.admission === 'invite_only'
+  const joining = store.join?.ownerId === room.id
+  const unavailable = room.availability !== undefined && room.availability !== 'live'
 
   function openRoom(roomId: string) {
     store.selectRoom(roomId)
@@ -37,8 +35,8 @@ export function DiscoverRoomCard({ room }: { room: DiscoverRoom }) {
     navigate({ to: '/room/$roomId', params: { roomId } })
   }
 
-  function handleJoin() {
-    const roomId = store.joinRoom(room.id)
+  async function handleJoin() {
+    const roomId = await store.joinRoom(room.id)
     if (!roomId) return
     store.selectRoom(roomId)
     store.setMobileView('chat')
@@ -65,7 +63,7 @@ export function DiscoverRoomCard({ room }: { room: DiscoverRoom }) {
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="min-w-0 truncate text-sm font-semibold text-text">{room.name}</h2>
             <Badge variant="secondary" className="h-auto rounded-full px-2 py-0.5 text-[11px] font-medium">
-              {room.category}
+              {room.featured ? 'Featured' : 'Public'}
             </Badge>
           </div>
           <p className="mt-1 line-clamp-2 text-sm text-text-muted">{room.description}</p>
@@ -86,21 +84,25 @@ export function DiscoverRoomCard({ room }: { room: DiscoverRoom }) {
 
       <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
-          <span className="inline-flex items-center gap-1">
-            <UsersIcon size={13} aria-hidden="true" />
-            <span>
-              {compactNumber(room.memberCount)} member{room.memberCount === 1 ? '' : 's'}
+          {room.memberCount > 0 ? (
+            <span className="inline-flex items-center gap-1">
+              <UsersIcon size={13} aria-hidden="true" />
+              <span>
+                {compactNumber(room.memberCount)} member{room.memberCount === 1 ? '' : 's'}
+              </span>
             </span>
-          </span>
+          ) : null}
           <span className="inline-flex items-center gap-1">
             <PrivacyIcon size={13} aria-hidden="true" />
             {privacyLabel(room.privacy)}
           </span>
-          <span>{admissionLabel(room.admission)}</span>
-          <span className="inline-flex items-center gap-1">
-            <ClockIcon size={13} aria-hidden="true" />
-            {formatRelative(room.lastActivityAt)}
-          </span>
+          {room.lastActivityAt > 0 ? (
+            <span className="inline-flex items-center gap-1">
+              <ClockIcon size={13} aria-hidden="true" />
+              {formatRelative(room.lastActivityAt)}
+            </span>
+          ) : null}
+          {unavailable ? <span>may be unavailable</span> : null}
         </div>
 
         {existingRoom ? (
@@ -126,23 +128,20 @@ export function DiscoverRoomCard({ room }: { room: DiscoverRoom }) {
             <CheckIcon />
             Joined
           </Button>
-        ) : isInviteOnly ? (
+        ) : joining ? (
           <Button
             type="button"
-            variant="outline"
             size="sm"
             disabled
-            title="This room is invite only. Ask a member for an invite code."
-            data-testid={`discover-join-button-${room.id}`}
+            data-testid={`discover-joining-button-${room.id}`}
           >
-            <LockIcon />
-            Invite only
+            {store.join?.phase === 'solving' ? 'Proving work…' : 'Joining…'}
           </Button>
         ) : (
           <Button
             type="button"
             size="sm"
-            onClick={handleJoin}
+            onClick={() => void handleJoin()}
             data-testid={`discover-join-button-${room.id}`}
           >
             Join room

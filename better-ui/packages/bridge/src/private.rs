@@ -29,9 +29,8 @@ pub fn collect_secrets_for_room(
     self_sk: &SigningKey,
     invitation_secrets: &HashMap<u32, [u8; 32]>,
 ) -> HashMap<u32, [u8; 32]> {
-    if state.configuration.configuration.privacy_mode != PrivacyMode::Private {
-        return HashMap::new();
-    }
+    // Also keep old room secrets readable after a private -> public switch so
+    // previously encrypted messages still decrypt for members who hold them.
     let mut secrets: HashMap<u32, [u8; 32]> = HashMap::new();
     for (version, secret) in
         river_core::pq_secrets::secrets_for_member(self_sk, owner_vk, &state.secrets)
@@ -50,8 +49,7 @@ fn current_secret_from_state(
     self_sk: &SigningKey,
 ) -> Option<([u8; 32], u32)> {
     let version = state.secrets.current_version;
-    let mut secrets =
-        river_core::pq_secrets::secrets_for_member(self_sk, owner_vk, &state.secrets);
+    let mut secrets = river_core::pq_secrets::secrets_for_member(self_sk, owner_vk, &state.secrets);
     secrets.remove(&version).map(|secret| (secret, version))
 }
 
@@ -95,7 +93,9 @@ pub fn seal_field_for_room(
     }
     let version = state.secrets.current_version;
     let secret = secrets.get(&version).ok_or_else(|| {
-        format!("Private room secret v{version} is not available yet, so this value cannot be sealed.")
+        format!(
+            "Private room secret v{version} is not available yet, so this value cannot be sealed."
+        )
     })?;
     Ok(seal_bytes(plaintext, secret, version))
 }
@@ -311,7 +311,11 @@ pub fn authorize_send(
 /// Current wall-clock time in whole milliseconds.
 pub fn now_signed() -> river_core::SignedTime {
     let ms = js_sys::Date::now();
-    let ms = if ms.is_finite() && ms > 0.0 { ms as u64 } else { 0 };
+    let ms = if ms.is_finite() && ms > 0.0 {
+        ms as u64
+    } else {
+        0
+    };
     river_core::SignedTime::new(ms / 1000, ((ms % 1000) * 1_000_000) as u32)
         .unwrap_or(river_core::SignedTime::UNIX_EPOCH)
 }

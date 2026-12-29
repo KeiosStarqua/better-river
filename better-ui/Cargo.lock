@@ -104,6 +104,7 @@ dependencies = [
  "js-sys",
  "rand 0.8.8",
  "river-core",
+ "river-discover",
  "serde",
  "serde_json",
  "wasm-bindgen",
@@ -553,6 +554,22 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "freenet-migrate"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f8a9080605f4d95ccad29ea82487956818867271a5e83bfe3e55ef31f4f54a5a"
+dependencies = [
+ "blake3",
+ "bs58",
+ "ciborium",
+ "ed25519-dalek",
+ "freenet-scaffold",
+ "freenet-stdlib",
+ "serde",
+ "serde_with",
 ]
 
 [[package]]
@@ -1377,6 +1394,18 @@ dependencies = [
  "sha2",
  "x25519-dalek",
  "zeroize",
+]
+
+[[package]]
+name = "river-discover"
+version = "0.8.0"
+dependencies = [
+ "bs58",
+ "ciborium",
+ "ed25519-dalek",
+ "freenet-migrate",
+ "freenet-stdlib",
+ "serde",
 ]
 
 [[package]]

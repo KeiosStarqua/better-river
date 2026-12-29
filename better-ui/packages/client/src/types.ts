@@ -80,6 +80,46 @@ export interface BridgeRoom extends Room {
   isOwner?: boolean
 }
 
+export interface BridgeDmMessage {
+  id: string
+  senderId: string
+  body: string
+  timestamp: number
+}
+
+export interface BridgeDmThread {
+  roomId: string
+  memberId: string
+  messages: BridgeDmMessage[]
+  lastActivityAt: number
+}
+
+export interface BridgeDiscoverRoom {
+  id: string
+  ownerKey: string
+  name: string
+  description: string
+  tags: string[]
+  featured: boolean
+  availability: 'live' | 'unreachable' | 'stale' | 'unknown'
+  addedAt: number
+  lastVerifiedAt: number | null
+  avatarHue: number
+  joined: boolean
+}
+
+export interface BridgeDiscoverSnapshot {
+  state: 'loading' | 'ready' | 'empty' | 'hidden' | 'error'
+  rooms: BridgeDiscoverRoom[]
+}
+
+export interface BridgeJoinState {
+  ownerId: string
+  phase: 'solving' | 'submitting'
+  tried: number
+  expected: number
+}
+
 export interface BridgeSnapshot {
   status: SyncStatus
   error: string | null
@@ -87,4 +127,7 @@ export interface BridgeSnapshot {
   currentRoomId: string | null
   self: Identity | null
   rooms: BridgeRoom[]
+  dmThreads: BridgeDmThread[]
+  discover: BridgeDiscoverSnapshot
+  join: BridgeJoinState | null
 }

@@ -46,6 +46,8 @@ export interface DiscoverRoom {
   tags: string[]
   lastActivityAt: number
   avatarHue: number
+  featured?: boolean
+  availability?: 'live' | 'unreachable' | 'stale' | 'unknown'
 }
 
 export interface Invitation {

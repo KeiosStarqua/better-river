@@ -78,10 +78,22 @@ function EditRoomForm({ room, onClose }: { room: Room; onClose: () => void }) {
       </div>
 
       <p className="rounded-lg border border-border bg-surface/40 px-3 py-2 text-xs text-text-muted">
-        Name, description, admission and member limit are published to Freenet
-        for the room owner. Changing privacy mode is not wired up yet; topic is
-        kept locally.
+        Name, description, privacy, admission and member limit are published to
+        Freenet for the room owner. Topic is kept locally.
       </p>
+
+      {values.privacy === 'private' &&
+      room.privacy === 'public' &&
+      (store.messagesByRoom[room.id]?.length ?? 0) > 0 ? (
+        <p
+          role="alert"
+          data-testid="edit-room-privacy-warning"
+          className="rounded-lg border border-border bg-warning-bg px-3 py-2 text-xs text-warning-text"
+        >
+          Making this room private removes its existing public messages from
+          the room; they cannot be re-encrypted.
+        </p>
+      ) : null}
 
       <RoomFormFields
         idPrefix="edit-room"

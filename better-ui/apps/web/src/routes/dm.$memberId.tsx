@@ -36,7 +36,7 @@ function buildMemberMap(
   return map
 }
 
-function DmNotFound({ backRoomId }: { backRoomId: string }) {
+function DmNotFound({ backRoomId }: { backRoomId: string | null }) {
   return (
     <div
       data-testid="dm-not-found"
@@ -49,15 +49,26 @@ function DmNotFound({ backRoomId }: { backRoomId: string }) {
       <p className="max-w-sm text-sm text-text-muted">
         You can’t message this member right now.
       </p>
-      <Link
-        to="/room/$roomId"
-        params={{ roomId: backRoomId }}
-        data-testid="dm-not-found-back"
-        className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-border bg-panel px-3 py-1.5 text-sm font-medium text-text transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-      >
-        <ArrowLeftIcon className="size-4" aria-hidden="true" />
-        Back to chat
-      </Link>
+      {backRoomId ? (
+        <Link
+          to="/room/$roomId"
+          params={{ roomId: backRoomId }}
+          data-testid="dm-not-found-back"
+          className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-border bg-panel px-3 py-1.5 text-sm font-medium text-text transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <ArrowLeftIcon className="size-4" aria-hidden="true" />
+          Back to chat
+        </Link>
+      ) : (
+        <Link
+          to="/"
+          data-testid="dm-not-found-back"
+          className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-border bg-panel px-3 py-1.5 text-sm font-medium text-text transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <ArrowLeftIcon className="size-4" aria-hidden="true" />
+          Back to chat
+        </Link>
+      )}
     </div>
   )
 }
@@ -78,7 +89,15 @@ function DmPage() {
   const member = memberMap.get(memberId)
   const thread = dmThreads.find((item) => item.memberId === memberId)
   const messages = thread?.messages ?? []
-  const backRoomId = activeRoomId ?? 'freenet-official'
+  const memberRoomId =
+    (activeRoomId && membersByRoom[activeRoomId]?.some((item) => item.id === memberId)
+      ? activeRoomId
+      : null) ??
+    Object.entries(membersByRoom).find(([, list]) =>
+      list.some((item) => item.id === memberId),
+    )?.[0] ??
+    null
+  const backRoomId = memberRoomId ?? activeRoomId ?? null
 
   if (!member) return <DmNotFound backRoomId={backRoomId} />
 

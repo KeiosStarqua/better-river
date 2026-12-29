@@ -18,7 +18,7 @@ function presenceLabel(presence: Member['presence']): string {
 
 interface DmHeaderProps {
   member: Member
-  backRoomId: string
+  backRoomId: string | null
 }
 
 export function DmHeader({ member, backRoomId }: DmHeaderProps) {
@@ -29,16 +29,28 @@ export function DmHeader({ member, backRoomId }: DmHeaderProps) {
       data-testid="dm-header"
       className="flex shrink-0 items-center gap-3 border-b border-border bg-panel px-3 py-2.5 sm:px-4"
     >
-      <Link
-        to="/room/$roomId"
-        params={{ roomId: backRoomId }}
-        data-testid="dm-back-button"
-        aria-label="Back to chat"
-        title="Back to chat"
-        className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-      >
-        <ArrowLeftIcon className="size-4" aria-hidden="true" />
-      </Link>
+      {backRoomId ? (
+        <Link
+          to="/room/$roomId"
+          params={{ roomId: backRoomId }}
+          data-testid="dm-back-button"
+          aria-label="Back to chat"
+          title="Back to chat"
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <ArrowLeftIcon className="size-4" aria-hidden="true" />
+        </Link>
+      ) : (
+        <Link
+          to="/"
+          data-testid="dm-back-button"
+          aria-label="Back to chat"
+          title="Back to chat"
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <ArrowLeftIcon className="size-4" aria-hidden="true" />
+        </Link>
+      )}
 
       <div className="relative shrink-0">
         <div

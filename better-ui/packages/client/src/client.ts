@@ -3,6 +3,11 @@ import type { BridgeSnapshot } from './types'
 
 export type {
   AdmissionPolicy,
+  BridgeDiscoverRoom,
+  BridgeDiscoverSnapshot,
+  BridgeDmMessage,
+  BridgeDmThread,
+  BridgeJoinState,
   BridgeRoom,
   BridgeSnapshot,
   Identity,
@@ -95,6 +100,7 @@ export const bridgeApi = {
     description: string,
     admission?: string,
     maxMembers?: number,
+    privacy?: string,
   ) =>
     (await openBridge()).update_room_display(
       roomId,
@@ -102,5 +108,22 @@ export const bridgeApi = {
       description,
       admission ?? null,
       maxMembers ?? null,
+      privacy ?? null,
     ),
+  sendDm: async (roomId: string, memberId: string, body: string) =>
+    (await openBridge()).send_dm(roomId, memberId, body),
+  joinPublicRoom: async (ownerId: string, nickname: string, firstMessage: string) =>
+    (await openBridge()).join_public_room(ownerId, nickname, firstMessage),
+}
+
+export async function openDiscover(): Promise<void> {
+  ;(await openBridge()).discover_open()
+}
+
+export async function closeDiscover(): Promise<void> {
+  ;(await openBridge()).discover_close()
+}
+
+export async function retryDiscover(): Promise<void> {
+  ;(await openBridge()).discover_retry()
 }

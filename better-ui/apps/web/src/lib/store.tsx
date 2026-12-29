@@ -14,6 +14,9 @@ import {
   connectToNode,
   initFreenet,
   readSnapshot,
+  retryDiscover as retryDiscoverApi,
+  type BridgeDmThread,
+  type BridgeJoinState,
   type BridgeSnapshot,
 } from '@better-river/client'
 import type {
@@ -94,10 +97,19 @@ function identityFromBridge(snapshot: BridgeSnapshot): Identity {
   return FALLBACK_IDENTITY
 }
 
-function applySnapshotToState(snapshot: BridgeSnapshot): {
+type DiscoverStatus = 'loading' | 'ready' | 'empty' | 'hidden' | 'error'
+
+function applySnapshotToState(
+  snapshot: BridgeSnapshot,
+  activeRoomId?: string | null,
+): {
   rooms: Room[]
   messagesByRoom: Record<string, Message[]>
   membersByRoom: Record<string, Member[]>
+  dmThreads: DmThread[]
+  discoverRooms: DiscoverRoom[]
+  discoverStatus: DiscoverStatus
+  join: BridgeJoinState | null
   identity: Identity
 } {
   const rooms: Room[] = []
@@ -117,10 +129,65 @@ function applySnapshotToState(snapshot: BridgeSnapshot): {
     messagesByRoom[room.id] = messages
     membersByRoom[room.id] = members
   }
+
+  const byMember = new Map<string, BridgeDmThread>()
+  for (const thread of snapshot.dmThreads ?? []) {
+    const existing = byMember.get(thread.memberId)
+    if (!existing) {
+      byMember.set(thread.memberId, thread)
+      continue
+    }
+    const threadPreferred = Boolean(activeRoomId) && thread.roomId === activeRoomId
+    const existingPreferred =
+      Boolean(activeRoomId) && existing.roomId === activeRoomId
+    if (threadPreferred && !existingPreferred) {
+      byMember.set(thread.memberId, thread)
+    } else if (
+      !existingPreferred &&
+      thread.lastActivityAt > existing.lastActivityAt
+    ) {
+      byMember.set(thread.memberId, thread)
+    }
+  }
+  const dmThreads: DmThread[] = Array.from(byMember.values()).map((thread) => ({
+    memberId: thread.memberId,
+    messages: thread.messages.map((message) => ({
+      id: message.id,
+      senderId: message.senderId,
+      body: message.body,
+      timestamp: message.timestamp,
+      state: 'sent' as const,
+    })),
+    unreadCount: 0,
+    lastActivityAt: thread.lastActivityAt,
+  }))
+
+  const discover = snapshot.discover ?? { state: 'loading', rooms: [] }
+  const discoverStatus: DiscoverStatus = discover.state
+  const discoverRooms: DiscoverRoom[] = discover.rooms.map((room) => ({
+    id: room.id,
+    name: room.name,
+    description: room.description,
+    category: room.featured ? 'Featured' : 'Public',
+    memberCount: 0,
+    privacy: 'public',
+    admission: 'open',
+    joined: room.joined,
+    tags: room.tags,
+    lastActivityAt: room.addedAt > 0 ? room.addedAt * 1000 : 0,
+    avatarHue: room.avatarHue,
+    featured: room.featured,
+    availability: room.availability,
+  }))
+
   return {
     rooms,
     messagesByRoom,
     membersByRoom,
+    dmThreads,
+    discoverRooms,
+    discoverStatus,
+    join: snapshot.join ?? null,
     identity: identityFromBridge(snapshot),
   }
 }
@@ -131,6 +198,8 @@ export interface AppStore {
   membersByRoom: Record<string, Member[]>
   dmThreads: DmThread[]
   discoverRooms: DiscoverRoom[]
+  discoverStatus: DiscoverStatus
+  join: BridgeJoinState | null
   invitations: Invitation[]
   mentions: MentionNotification[]
   identity: Identity
@@ -163,7 +232,8 @@ export interface AppStore {
   sendDm: (memberId: string, body: string) => void
   createRoom: (input: CreateRoomInput) => Promise<string | null>
   updateRoom: (roomId: string, patch: Partial<Room>) => Promise<boolean>
-  joinRoom: (discoverId: string) => string | null
+  joinRoom: (discoverId: string) => Promise<string | null>
+  retryDiscover: () => void
   acceptInvitation: (invitationId: string) => Promise<string | null>
   acceptInvitationCode: (code: string) => Promise<string | null>
   declineInvitation: (invitationId: string) => void
@@ -189,8 +259,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [rooms, setRooms] = useState<Room[]>([])
   const [messagesByRoom, setMessagesByRoom] = useState<Record<string, Message[]>>({})
   const [membersByRoom, setMembersByRoom] = useState<Record<string, Member[]>>({})
-  const [dmThreads] = useState<DmThread[]>([])
-  const [discoverRooms] = useState<DiscoverRoom[]>([])
+  const [dmThreads, setDmThreads] = useState<DmThread[]>([])
+  const [discoverRooms, setDiscoverRooms] = useState<DiscoverRoom[]>([])
+  const [discoverStatus, setDiscoverStatus] = useState<DiscoverStatus>('loading')
+  const [join, setJoin] = useState<BridgeJoinState | null>(null)
   const [invitations, setInvitations] = useState<Invitation[]>([])
   const [mentions, setMentions] = useState<MentionNotification[]>([])
   const [identity, setIdentity] = useState<Identity>(FALLBACK_IDENTITY)
@@ -213,10 +285,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(() => {
     const snapshot = readSnapshot()
     if (!snapshot) return
-    const next = applySnapshotToState(snapshot)
+    const next = applySnapshotToState(snapshot, activeRoomRef.current)
     setRooms(next.rooms)
     setMessagesByRoom(next.messagesByRoom)
     setMembersByRoom(next.membersByRoom)
+    setDmThreads(next.dmThreads)
+    setDiscoverRooms(next.discoverRooms)
+    setDiscoverStatus(next.discoverStatus)
+    setJoin(next.join)
     setIdentity(next.identity)
     setIdentities((prev) => {
       if (prev.length === 0) return [next.identity]
@@ -235,10 +311,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     initFreenet((snapshot) => {
       if (cancelled) return
-      const next = applySnapshotToState(snapshot)
+      const next = applySnapshotToState(snapshot, activeRoomRef.current)
       setRooms(next.rooms)
       setMessagesByRoom(next.messagesByRoom)
       setMembersByRoom(next.membersByRoom)
+      setDmThreads(next.dmThreads)
+      setDiscoverRooms(next.discoverRooms)
+      setDiscoverStatus(next.discoverStatus)
+      setJoin(next.join)
       setIdentity(next.identity)
       setIdentities((prev) =>
         prev.length === 0 ? [next.identity] : prev.map((item, i) => (i === 0 ? next.identity : item)),
@@ -350,9 +430,28 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     }
   }, [refresh])
 
-  const sendDm = useCallback(() => {
-    toast.error('Direct messages are not connected to Freenet yet.')
-  }, [])
+  const sendDm = useCallback((memberId: string, body: string) => {
+    const trimmed = body.trim()
+    if (!trimmed) return
+    const contains = (roomId: string) =>
+      (membersByRoom[roomId] ?? []).some((member) => member.id === memberId)
+    const active = activeRoomRef.current
+    const roomId =
+      (active && contains(active) ? active : null) ??
+      rooms.find((room) => contains(room.id))?.id ??
+      active
+    if (!roomId) {
+      toast.error('Direct messages are sent inside a shared room. Open a room with this member first.')
+      return
+    }
+    bridgeApi
+      .sendDm(roomId, memberId, trimmed)
+      .then(() => refresh())
+      .catch((err) => {
+        toast.error(`Could not send direct message: ${errorMessage(err)}`)
+        refresh()
+      })
+  }, [membersByRoom, rooms, refresh])
 
   const createRoom = useCallback(async (input: CreateRoomInput): Promise<string | null> => {
     try {
@@ -380,12 +479,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [identity.displayName, refresh])
 
   const updateRoom = useCallback(async (roomId: string, patch: Partial<Room>): Promise<boolean> => {
-    if (
+    const synced =
       patch.name !== undefined ||
       patch.description !== undefined ||
       patch.admission !== undefined ||
-      patch.maxMembers !== undefined
-    ) {
+      patch.maxMembers !== undefined ||
+      patch.privacy !== undefined
+    if (synced) {
       const current = rooms.find((r) => r.id === roomId)
       const name = patch.name ?? current?.name ?? ''
       const description = patch.description ?? current?.description ?? ''
@@ -396,23 +496,50 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           description,
           patch.admission ?? current?.admission,
           patch.maxMembers ?? current?.maxMembers,
+          patch.privacy ?? current?.privacy,
         )
-        refresh()
-        return true
       } catch (err) {
         toast.error(`Could not update room: ${errorMessage(err)}`)
         refresh()
         return false
       }
     }
+    refresh()
     // Local-only fields: pinned, unread counters, topic.
-    setRooms((prev) => prev.map((room) => (room.id === roomId ? { ...room, ...patch } : room)))
+    if (!synced || patch.topic !== undefined) {
+      setRooms((prev) => prev.map((room) => (room.id === roomId ? { ...room, ...patch } : room)))
+    }
     return true
   }, [rooms, refresh])
 
-  const joinRoom = useCallback((_discoverId: string): string | null => {
-    toast.error('Public room discovery is not connected to Freenet yet.')
-    return null
+  const joinRoom = useCallback(async (discoverId: string): Promise<string | null> => {
+    try {
+      const nickname =
+        identity.displayName === 'You' ||
+        identity.displayName === 'Not signed in' ||
+        identity.displayName === 'unknown'
+          ? 'Member'
+          : identity.displayName
+      const roomId = await bridgeApi.joinPublicRoom(
+        discoverId,
+        nickname,
+        'Joined the room',
+      )
+      refresh()
+      activeRoomRef.current = roomId
+      setActiveRoomId(roomId)
+      return roomId
+    } catch (err) {
+      toast.error(`Could not join room: ${errorMessage(err)}`)
+      refresh()
+      return null
+    }
+  }, [identity.displayName, refresh])
+
+  const retryDiscover = useCallback(() => {
+    retryDiscoverApi().catch((err) => {
+      toast.error(`Could not load public rooms: ${errorMessage(err)}`)
+    })
   }, [])
 
   const acceptInvitationCode = useCallback(async (code: string): Promise<string | null> => {
@@ -536,6 +663,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       membersByRoom,
       dmThreads,
       discoverRooms,
+      discoverStatus,
+      join,
       invitations,
       mentions,
       identity,
@@ -567,6 +696,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       createRoom,
       updateRoom,
       joinRoom,
+      retryDiscover,
       acceptInvitation,
       acceptInvitationCode,
       declineInvitation,
@@ -585,6 +715,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       membersByRoom,
       dmThreads,
       discoverRooms,
+      discoverStatus,
+      join,
       invitations,
       mentions,
       identity,
@@ -612,6 +744,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       createRoom,
       updateRoom,
       joinRoom,
+      retryDiscover,
       acceptInvitation,
       acceptInvitationCode,
       declineInvitation,

@@ -1,5 +1,6 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
+import { closeDiscover, openDiscover } from '@better-river/client'
 import {
   CompassIcon,
   MagnifyingGlassIcon,
@@ -25,7 +26,7 @@ export const Route = createFileRoute('/discover')({
 type SortKey = 'active' | 'members' | 'name'
 
 const SORT_LABELS: Record<SortKey, string> = {
-  active: 'Most active',
+  active: 'Newest listing',
   members: 'Most members',
   name: 'Name A–Z',
 }
@@ -36,20 +37,33 @@ function DiscoverPage() {
   const [category, setCategory] = useState('All')
   const [sort, setSort] = useState<SortKey>('active')
 
+  useEffect(() => {
+    openDiscover().catch(() => {
+      // Connection errors surface through the store's connection status.
+    })
+    return () => {
+      closeDiscover().catch(() => {})
+    }
+  }, [])
+
   const categories = useMemo(() => {
-    const unique = new Set(store.discoverRooms.map((room) => room.category))
+    const unique = new Set<string>()
+    for (const room of store.discoverRooms) {
+      for (const tag of room.tags) {
+        if (tag) unique.add(tag)
+      }
+    }
     return ['All', ...Array.from(unique).sort((a, b) => a.localeCompare(b))]
   }, [store.discoverRooms])
 
   const filteredRooms = useMemo(() => {
     const needle = query.trim().toLowerCase()
     const matches = store.discoverRooms.filter((room) => {
-      if (category !== 'All' && room.category !== category) return false
+      if (category !== 'All' && !room.tags.includes(category)) return false
       if (!needle) return true
       return (
         room.name.toLowerCase().includes(needle) ||
         room.description.toLowerCase().includes(needle) ||
-        room.category.toLowerCase().includes(needle) ||
         room.tags.some((tag) => tag.toLowerCase().includes(needle))
       )
     })
@@ -86,7 +100,7 @@ function DiscoverPage() {
               Discover rooms
             </h1>
             <p className="mt-1 max-w-xl text-sm text-text-muted">
-              Find public rooms on Freenet. Join a conversation that interests you, or start your
+              Public rooms indexed by Atlas. Join a conversation that interests you, or start your
               own.
             </p>
           </div>
@@ -129,59 +143,110 @@ function DiscoverPage() {
           ) : null}
         </form>
 
-        <div className="-mx-1 mt-4 flex gap-1.5 overflow-x-auto px-1 pb-1" role="group" aria-label="Filter by category">
-          {categories.map((item) => {
-            const active = category === item
-            return (
-              <button
-                key={item}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setCategory(item)}
-                data-testid={`discover-category-${item}`}
-                className={[
-                  'shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
-                  active
-                    ? 'border-transparent bg-accent-soft text-link'
-                    : 'border-border bg-panel text-text-muted hover:bg-surface-hover hover:text-text',
-                ].join(' ')}
-              >
-                {item}
-              </button>
-            )
-          })}
-        </div>
+        {store.discoverStatus === 'ready' ? (
+          <>
+            <div className="-mx-1 mt-4 flex gap-1.5 overflow-x-auto px-1 pb-1" role="group" aria-label="Filter by tag">
+              {categories.map((item) => {
+                const active = category === item
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setCategory(item)}
+                    data-testid={`discover-category-${item}`}
+                    className={[
+                      'shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                      active
+                        ? 'border-transparent bg-accent-soft text-link'
+                        : 'border-border bg-panel text-text-muted hover:bg-surface-hover hover:text-text',
+                    ].join(' ')}
+                  >
+                    {item}
+                  </button>
+                )
+              })}
+            </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <p
-            className="text-xs text-text-muted"
-            aria-live="polite"
-            data-testid="discover-results-count"
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+              <p
+                className="text-xs text-text-muted"
+                aria-live="polite"
+                data-testid="discover-results-count"
+              >
+                {filteredRooms.length} {filteredRooms.length === 1 ? 'room' : 'rooms'}
+                {category !== 'All' ? ` tagged ${category}` : ''}
+              </p>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-text-muted">Sort</span>
+                <Select value={sort} onValueChange={(value) => setSort(value as SortKey)}>
+                  <SelectTrigger
+                    size="sm"
+                    className="w-[140px] bg-panel"
+                    aria-label="Sort rooms"
+                    data-testid="discover-sort-select"
+                  >
+                    <SelectValue>{SORT_LABELS[sort]}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="active">Newest listing</SelectItem>
+                    <SelectItem value="members">Most members</SelectItem>
+                    <SelectItem value="name">Name A–Z</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </>
+        ) : null}
+
+        {store.discoverStatus === 'loading' ? (
+          <div
+            className="mt-4 flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-panel px-6 py-14 text-center"
+            data-testid="discover-loading"
           >
-            {filteredRooms.length} {filteredRooms.length === 1 ? 'room' : 'rooms'}
-            {category !== 'All' ? ` in ${category}` : ''}
-          </p>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-text-muted">Sort</span>
-            <Select value={sort} onValueChange={(value) => setSort(value as SortKey)}>
-              <SelectTrigger
-                size="sm"
-                className="w-[140px] bg-panel"
-                aria-label="Sort rooms"
-                data-testid="discover-sort-select"
-              >
-                <SelectValue>{SORT_LABELS[sort]}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="active">Most active</SelectItem>
-                <SelectItem value="members">Most members</SelectItem>
-                <SelectItem value="name">Name A–Z</SelectItem>
-              </SelectContent>
-            </Select>
+            <h2 className="text-sm font-semibold text-text">Looking for public rooms</h2>
+            <p className="text-sm text-text-muted">
+              Asking the network. This can take a few seconds.
+            </p>
           </div>
-        </div>
-
-        {filteredRooms.length > 0 ? (
+        ) : store.discoverStatus === 'error' ? (
+          <div
+            className="mt-4 flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-panel px-6 py-14 text-center"
+            data-testid="discover-error"
+          >
+            <h2 className="text-sm font-semibold text-text">
+              Discover is unavailable right now. Try again.
+            </h2>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => store.retryDiscover()}
+              data-testid="discover-retry"
+            >
+              Retry
+            </Button>
+          </div>
+        ) : store.discoverStatus === 'empty' ? (
+          <div
+            className="mt-4 flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-panel px-6 py-14 text-center"
+            data-testid="discover-empty-state"
+          >
+            <h2 className="text-sm font-semibold text-text">Public rooms will appear here soon.</h2>
+            <p className="text-sm text-text-muted">
+              Have a link to a room? Join with an invite code in the meantime.
+            </p>
+          </div>
+        ) : store.discoverStatus === 'hidden' ? (
+          <div
+            className="mt-4 flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-panel px-6 py-14 text-center"
+            data-testid="discover-hidden-state"
+          >
+            <h2 className="text-sm font-semibold text-text">
+              All listed rooms are hidden by safe search.
+            </h2>
+          </div>
+        ) : filteredRooms.length > 0 ? (
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             {filteredRooms.map((room) => (
               <DiscoverRoomCard key={room.id} room={room} />
@@ -198,9 +263,7 @@ function DiscoverPage() {
             <div>
               <h2 className="text-sm font-semibold text-text">No rooms found</h2>
               <p className="mt-1 text-sm text-text-muted">
-                {store.discoverRooms.length === 0
-                  ? 'Public room discovery is not connected to Freenet in this build yet. Join a room with an invite code in the meantime.'
-                  : 'Try a different search or category, or clear your filters to see every room.'}
+                Try a different search or tag, or clear your filters to see every room.
               </p>
             </div>
             {hasActiveFilters ? (
