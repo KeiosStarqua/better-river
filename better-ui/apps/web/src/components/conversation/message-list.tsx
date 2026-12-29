@@ -57,12 +57,14 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
   const rows: ReactNode[] = []
   let prev: Message | undefined
   let prevDay: string | null = null
+  let prevGroupKey: string | null = null
   let joins: Message[] = []
   const flushJoins = () => {
     if (joins.length === 0) return
     rows.push(<JoinNotice key={`join-${joins[0].id}`} messages={joins} />)
     joins = []
     prev = undefined
+    prevGroupKey = null
   }
   for (const message of messages) {
     const day = dayKey(message.timestamp)
@@ -71,6 +73,7 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
       rows.push(<DateSeparator key={`day-${day}`} timestamp={message.timestamp} />)
       prevDay = day
       prev = undefined
+      prevGroupKey = null
     }
     if (message.kind === 'join') {
       joins.push(message)
@@ -83,12 +86,14 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
       message.kind === 'message' &&
       prev.authorId === message.authorId &&
       message.timestamp - prev.timestamp <= GROUP_WINDOW_MS
+    const groupKey: string = grouped && prevGroupKey ? prevGroupKey : message.id
     rows.push(
       <MessageItem
         key={message.id}
         roomId={roomId}
         message={message}
         grouped={grouped}
+        groupKey={groupKey}
         isSelf={message.authorId === identity.id}
         members={members}
         highlighted={highlightedId === message.id}
@@ -98,6 +103,7 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
       />,
     )
     prev = message
+    prevGroupKey = groupKey
   }
   flushJoins()
 
@@ -108,6 +114,7 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
         onScroll={handleScroll}
         role="log"
         aria-label="Messages"
+        data-conversation-history="true"
         className="min-h-0 flex-1 overflow-y-auto"
       >
         {messages.length === 0 ? (

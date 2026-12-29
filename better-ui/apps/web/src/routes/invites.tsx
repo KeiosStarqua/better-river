@@ -19,6 +19,7 @@ import {
   INVALID_INVITE_MESSAGE,
   extractInviteCode,
   extractRoomKey,
+  extractRoomReference,
 } from '#/components/invites/invite-code'
 import { QrScanDialog, qrScanSupported } from '#/components/invites/qr-scan-dialog'
 
@@ -60,19 +61,27 @@ function InvitesPage() {
   async function handleOpenInvitation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const roomKey = extractRoomKey(codeInput)
-    const code = roomKey ? null : extractInviteCode(codeInput)
-    if (!roomKey && !code) {
+    const roomRef = roomKey ? null : extractRoomReference(codeInput)
+    const code = roomKey || roomRef ? null : extractInviteCode(codeInput)
+    if (!roomKey && !roomRef && !code) {
       setCodeError(INVALID_INVITE_MESSAGE)
       return
     }
     setCodeError(null)
+    const resolvedKey = roomKey ?? (roomRef ? await store.resolveRoomInput(roomRef) : null)
+    if (roomKey || roomRef) {
+      if (!resolvedKey) {
+        setCodeError('Could not resolve that room link or short handle.')
+        return
+      }
+    }
     const alreadyJoined = Boolean(
-      roomKey && store.rooms.some((room) => room.id === roomKey),
+      resolvedKey && store.rooms.some((room) => room.id === resolvedKey),
     )
-    const roomId = roomKey
+    const roomId = resolvedKey
       ? alreadyJoined
-        ? roomKey
-        : await store.joinRoom(roomKey)
+        ? resolvedKey
+        : await store.joinRoom(resolvedKey)
       : await store.acceptInvitationCode(code!)
     if (!roomId) {
       setCodeError('Could not open that room. Check the invite code, link, or room ID and try again.')

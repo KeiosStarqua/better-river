@@ -45,7 +45,7 @@ import { cn } from '@better-river/ui/lib/utils'
 import { OlderRooms } from '#/components/rooms/older-rooms'
 import { useAppStore } from '#/lib/store'
 import type { Member, SyncStatus, ThemeMode } from '#/lib/types'
-import { extractRoomKey } from '#/components/invites/invite-code'
+import { extractRoomKey, extractRoomReference } from '#/components/invites/invite-code'
 import { avatarStyle, formatRelative, hueForName, initials } from '#/lib/format'
 
 const CONNECTION_ORDER: SyncStatus[] = [
@@ -192,9 +192,13 @@ export function RoomsRail() {
     [store.invitations],
   )
 
-  const roomKeyQuery = useMemo(() => extractRoomKey(query), [query])
-  const roomKeyJoined = roomKeyQuery
-    ? store.rooms.some((room) => room.id === roomKeyQuery)
+  const fullRoomKey = useMemo(() => extractRoomKey(query), [query])
+  const roomKeyQuery = useMemo(
+    () => fullRoomKey ?? extractRoomReference(query),
+    [fullRoomKey, query],
+  )
+  const roomKeyJoined = fullRoomKey
+    ? store.rooms.some((room) => room.id === fullRoomKey)
     : false
 
   const filteredRooms = useMemo(() => {
@@ -208,15 +212,26 @@ export function RoomsRail() {
     )
   }, [query, store.rooms])
 
-  async function openRoomByKey(roomKey: string) {
+  async function openRoomByKey(candidate: string) {
     if (openingRoom) return
+    let roomKey = extractRoomKey(candidate)
+    if (!roomKey) {
+      setOpeningRoom(true)
+      roomKey = await store.resolveRoomInput(candidate)
+    }
+    if (!roomKey) {
+      setOpeningRoom(false)
+      return
+    }
     const existing = store.rooms.find((room) => room.id === roomKey)
     if (!existing) {
-      setOpeningRoom(true)
+      if (!openingRoom) setOpeningRoom(true)
       const joinedId = await store.joinRoom(roomKey)
       setOpeningRoom(false)
       if (!joinedId) return
       roomKey = joinedId
+    } else {
+      setOpeningRoom(false)
     }
     setQuery('')
     store.selectRoom(roomKey)

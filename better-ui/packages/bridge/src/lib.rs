@@ -345,6 +345,30 @@ struct JoinState {
     expected: f64,
 }
 
+#[derive(Clone)]
+enum OutboxState {
+    Sending,
+    Failed(String),
+}
+
+/// A room send waiting to be committed. Held outside `room_state` until the
+/// node accepts the delta, so a retry can seal the message again under the
+/// room's current secret without leaving a stale message behind.
+#[derive(Clone)]
+struct OutboxEntry {
+    id: u64,
+    owner: VerifyingKey,
+    author_sk: SigningKey,
+    author_id: MemberId,
+    author_name: String,
+    text: String,
+    reply_to: Option<MessageId>,
+    reply_author_name: Option<String>,
+    reply_preview: Option<String>,
+    timestamp_ms: i64,
+    state: OutboxState,
+}
+
 struct State {
     status: Status,
     error: Option<String>,
@@ -360,6 +384,8 @@ struct State {
     dm_last_seen: HashMap<(String, String), u64>,
     viewed: Option<public_room::ViewedRoomState>,
     archive: archive::ArchiveUiState,
+    outbox: Vec<OutboxEntry>,
+    outbox_seq: u64,
 }
 
 impl Default for State {
@@ -379,6 +405,8 @@ impl Default for State {
             dm_last_seen: HashMap::new(),
             viewed: None,
             archive: archive::ArchiveUiState::default(),
+            outbox: Vec::new(),
+            outbox_seq: 0,
         }
     }
 }
@@ -395,6 +423,7 @@ thread_local! {
     static PENDING_UPDATE: RefCell<HashMap<Vec<u8>, Vec<oneshot::Sender<()>>>> = RefCell::new(HashMap::new());
     static REGISTER_ACK: RefCell<Option<oneshot::Sender<()>>> = RefCell::new(None);
     static SWITCHING: Cell<bool> = Cell::new(false);
+    static OUTBOX_BUSY: Cell<bool> = Cell::new(false);
 }
 
 fn set_status(status: Status, error: Option<String>) {
@@ -1697,43 +1726,264 @@ async fn send_message_inner(
     if trimmed.is_empty() {
         return Err("message is empty".into());
     }
-    let result = with_room_mut(&room_id, |room| {
-        let sk = room
-            .self_sk
-            .clone()
-            .ok_or("this room has no local signing key")?;
-        let invited = room.invitation_secrets_map();
-        let body = match reply_to.as_deref().filter(|s| !s.is_empty()) {
-            Some(target_id) => {
-                let target = parse_message_id(target_id)?;
-                let (author_name, preview) = room
+    let reply_to_id = match reply_to.as_deref().filter(|s| !s.is_empty()) {
+        Some(target) => Some(parse_message_id(target)?),
+        None => None,
+    };
+    let (author_sk, author_name, reply_author_name, reply_preview) =
+        STATE.with(|s| -> Result<_, String> {
+            let s = s.borrow();
+            let room = s.rooms.get(&owner.to_bytes()).ok_or("room not loaded")?;
+            let sk = room
+                .self_sk
+                .clone()
+                .ok_or("this room has no local signing key")?;
+            let author_id = MemberId::from(&sk.verifying_key());
+            let secrets = room.secrets();
+            let author_name = nickname_display(&room.room_state, &secrets, &author_id)
+                .or_else(|| room.self_nickname.clone())
+                .unwrap_or_else(|| "You".to_string());
+            let (ra, rp) = if let Some(target) = reply_to_id.clone() {
+                let (name, preview) = room
                     .room_state
                     .recent_messages
                     .messages
                     .iter()
                     .find(|m| m.id() == target)
-                    .map(|m| message_preview(&room.room_state, &room.secrets(), &m.message))
+                    .map(|m| message_preview(&room.room_state, &secrets, &m.message))
                     .unwrap_or_else(|| ("Someone".to_string(), "...".to_string()));
-                private::build_reply_body(
-                    &room.room_state,
-                    &owner,
-                    &sk,
-                    &invited,
-                    trimmed.clone(),
-                    target,
-                    author_name.clone(),
-                    preview.clone(),
-                )?
-            }
-            None => {
-                let resolved = private::resolve_outgoing_mentions(&room.room_state, &trimmed);
-                private::build_message_body(&room.room_state, &owner, &sk, &invited, resolved)?
-            }
-        };
-        append_message(&owner, room, body)
-    })?;
+                (Some(name), Some(preview))
+            } else {
+                (None, None)
+            };
+            Ok((sk, author_name, ra, rp))
+        })?;
+    let author_id = MemberId::from(&author_sk.verifying_key());
+    let timestamp_ms = js_sys::Date::now() as i64;
+    let entry_id = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.outbox_seq = s.outbox_seq.saturating_add(1);
+        let id = s.outbox_seq;
+        s.outbox.push(OutboxEntry {
+            id,
+            owner,
+            author_sk,
+            author_id,
+            author_name,
+            text: trimmed,
+            reply_to: reply_to_id,
+            reply_author_name,
+            reply_preview,
+            timestamp_ms,
+            state: OutboxState::Sending,
+        });
+        id
+    });
     notify_change();
-    Ok(message_id_string(&result))
+    kick_outbox();
+    Ok(format!("outbox-{entry_id}"))
+}
+
+fn outbox_entry_id(message_id: &str) -> Option<u64> {
+    message_id.strip_prefix("outbox-")?.parse().ok()
+}
+
+fn fail_outbox_entry(id: u64, reason: String) {
+    STATE.with(|s| {
+        if let Some(entry) = s.borrow_mut().outbox.iter_mut().find(|e| e.id == id) {
+            entry.state = OutboxState::Failed(reason);
+        }
+    });
+    notify_change();
+}
+
+fn kick_outbox() {
+    if OUTBOX_BUSY.with(|busy| busy.replace(true)) {
+        return;
+    }
+    spawn_local(async move {
+        loop {
+            let next = STATE.with(|s| {
+                s.borrow()
+                    .outbox
+                    .iter()
+                    .find(|e| matches!(e.state, OutboxState::Sending))
+                    .cloned()
+            });
+            let Some(entry) = next else { break };
+            process_outbox_entry(entry).await;
+        }
+        OUTBOX_BUSY.with(|busy| busy.set(false));
+    });
+}
+
+fn build_message_delta(
+    room: &mut RoomRecord,
+    owner: &VerifyingKey,
+    sk: &SigningKey,
+    body: RoomMessageBody,
+) -> Result<(MessageId, ChatRoomStateV1Delta), String> {
+    private::refuse_banned_sender(&room.room_state, owner, &sk.verifying_key())?;
+    let message = private::new_message(&room.room_state, owner, sk, body);
+    let auth = AuthorizedMessageV1::new(message, sk);
+    let id = auth.id();
+    let delta = ChatRoomStateV1Delta {
+        recent_messages: Some(vec![auth]),
+        members: identity::rejoin_members_delta(room),
+        ..Default::default()
+    };
+    let params = room.room_params();
+    let parent = room.room_state.clone();
+    room.room_state
+        .apply_delta(&parent, &params, &Some(delta.clone()))
+        .map_err(|e| format!("apply delta failed: {e}"))?;
+    room.rebuild_private_actions();
+    private::refuse_if_dropped(&room.room_state, &id)?;
+    Ok((id, delta))
+}
+
+async fn process_outbox_entry(entry: OutboxEntry) {
+    let owner = entry.owner;
+    let built = STATE.with(|s| -> Result<(MessageId, ChatRoomStateV1Delta), String> {
+        let s = s.borrow();
+        let room = s
+            .rooms
+            .get(&owner.to_bytes())
+            .ok_or_else(|| "the room is no longer open".to_string())?;
+        let invited = room.invitation_secrets_map();
+        let body = if let Some(target) = entry.reply_to {
+            private::build_reply_body(
+                &room.room_state,
+                &owner,
+                &entry.author_sk,
+                &invited,
+                entry.text.clone(),
+                target,
+                entry
+                    .reply_author_name
+                    .clone()
+                    .unwrap_or_else(|| "Someone".to_string()),
+                entry
+                    .reply_preview
+                    .clone()
+                    .unwrap_or_else(|| "...".to_string()),
+            )?
+        } else {
+            let resolved = private::resolve_outgoing_mentions(&room.room_state, &entry.text);
+            private::build_message_body(
+                &room.room_state,
+                &owner,
+                &entry.author_sk,
+                &invited,
+                resolved,
+            )?
+        };
+        let mut trial = room.clone();
+        build_message_delta(&mut trial, &owner, &entry.author_sk, body)
+    });
+    let (committed_id, delta) = match built {
+        Ok(value) => value,
+        Err(reason) => {
+            fail_outbox_entry(entry.id, reason);
+            return;
+        }
+    };
+    if let Err(e) = send_delta(&owner, delta.clone()).await {
+        fail_outbox_entry(entry.id, format!("Could not reach the node: {e}"));
+        return;
+    }
+    let applied = STATE.with(|s| -> Result<(), String> {
+        let mut s = s.borrow_mut();
+        let Some(room) = s.rooms.get_mut(&owner.to_bytes()) else {
+            return Err("the room is no longer open".to_string());
+        };
+        let params = room.room_params();
+        let parent = room.room_state.clone();
+        room.room_state
+            .apply_delta(&parent, &params, &Some(delta))
+            .map_err(|e| format!("apply delta failed: {e}"))?;
+        if let Err(e) = private::refuse_if_dropped(&room.room_state, &committed_id) {
+            room.room_state = parent;
+            return Err(e);
+        }
+        room.rebuild_private_actions();
+        s.outbox.retain(|e| e.id != entry.id);
+        Ok(())
+    });
+    match applied {
+        Ok(()) => {
+            let _ = save_room_to_delegate(&owner).await;
+            notify_change();
+        }
+        Err(reason) => fail_outbox_entry(entry.id, reason),
+    }
+}
+
+#[wasm_bindgen]
+pub async fn retry_message(room_id: String, message_id: String) -> Result<(), JsValue> {
+    retry_message_inner(room_id, message_id)
+        .await
+        .map_err(|e| JsValue::from_str(&e))
+}
+
+async fn retry_message_inner(room_id: String, message_id: String) -> Result<(), String> {
+    let owner = parse_room_id(&room_id)?;
+    let Some(id) = outbox_entry_id(&message_id) else {
+        return Ok(());
+    };
+    let changed = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let Some(entry) = s
+            .outbox
+            .iter_mut()
+            .find(|e| e.id == id && e.owner == owner)
+        else {
+            return false;
+        };
+        if !matches!(entry.state, OutboxState::Failed(_)) {
+            return false;
+        }
+        entry.state = OutboxState::Sending;
+        true
+    });
+    if changed {
+        notify_change();
+        kick_outbox();
+    }
+    Ok(())
+}
+
+#[wasm_bindgen]
+pub async fn discard_outbox_message(room_id: String, message_id: String) -> Result<(), JsValue> {
+    discard_outbox_message_inner(room_id, message_id)
+        .await
+        .map_err(|e| JsValue::from_str(&e))
+}
+
+async fn discard_outbox_message_inner(room_id: String, message_id: String) -> Result<(), String> {
+    let owner = parse_room_id(&room_id)?;
+    let Some(id) = outbox_entry_id(&message_id) else {
+        return Ok(());
+    };
+    let removed = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let Some(index) = s
+            .outbox
+            .iter()
+            .position(|e| e.id == id && e.owner == owner)
+        else {
+            return Ok(false);
+        };
+        if !matches!(s.outbox[index].state, OutboxState::Failed(_)) {
+            return Err("the message is still sending".to_string());
+        }
+        s.outbox.remove(index);
+        Ok(true)
+    })?;
+    if removed {
+        notify_change();
+    }
+    Ok(())
 }
 
 #[wasm_bindgen]
@@ -2077,6 +2327,13 @@ fn dm_threads_json(rooms: &[RoomRecord], outbound: &OutboundDmStore) -> Vec<Valu
 fn set_join(join: Option<JoinState>) {
     STATE.with(|s| s.borrow_mut().join = join);
     notify_change();
+}
+
+#[wasm_bindgen]
+pub async fn resolve_room_input(raw: String) -> Result<String, JsValue> {
+    public_room::resolve_room_input_impl(raw)
+        .await
+        .map_err(|e| JsValue::from_str(&e))
 }
 
 #[wasm_bindgen]
@@ -3046,7 +3303,11 @@ fn compute_mentions(rooms: &[RoomRecord], read_mentions: &HashSet<String>) -> Ve
     out.into_iter().take(200).map(|(_, v)| v).collect()
 }
 
-fn build_room_json(record: &RoomRecord, kept: &[RoomRecord]) -> Value {
+fn build_room_json(
+    record: &RoomRecord,
+    kept: &[RoomRecord],
+    outbox: &[OutboxEntry],
+) -> Value {
     use river_core::room_state::content::*;
     let state = &record.room_state;
     let secrets = record.secrets();
@@ -3262,6 +3523,36 @@ fn build_room_json(record: &RoomRecord, kept: &[RoomRecord]) -> Value {
             "state": "sent",
         }));
     }
+    for entry in outbox {
+        if entry.owner != record.owner_vk {
+            continue;
+        }
+        let reply_to = entry.reply_to.as_ref().map(|target| {
+            json!({
+                "messageId": message_id_string(target),
+                "authorName": entry.reply_author_name.clone().unwrap_or_default(),
+                "preview": entry.reply_preview.clone().unwrap_or_default(),
+            })
+        });
+        let (state, error) = match &entry.state {
+            OutboxState::Sending => ("sending", None),
+            OutboxState::Failed(reason) => ("failed", Some(reason.clone())),
+        };
+        messages.push(json!({
+            "id": format!("outbox-{}", entry.id),
+            "roomId": room_id_of(&record.owner_vk),
+            "authorId": member_id_string(&entry.author_id),
+            "authorName": entry.author_name,
+            "authorHue": hue_from_id(&entry.author_id),
+            "body": entry.text,
+            "timestamp": entry.timestamp_ms,
+            "kind": "message",
+            "reactions": [],
+            "replyTo": reply_to,
+            "state": state,
+            "error": error,
+        }));
+    }
     messages.sort_by_key(|m| m.get("timestamp").and_then(Value::as_i64).unwrap_or(0));
 
     let (privacy, admission) = match config.privacy_mode {
@@ -3330,33 +3621,35 @@ fn hue_from_id(id: &MemberId) -> u32 {
 }
 
 fn build_snapshot() -> Value {
-    let (status, error, loaded, current, rooms, kept, outbound, read_mentions, join) = STATE.with(|s| {
-        let s = s.borrow();
-        (
-            s.status.as_str().to_string(),
-            s.error.clone(),
-            s.loaded,
-            s.current,
-            s.rooms.values().cloned().collect::<Vec<_>>(),
-            s.kept.clone(),
-            s.outbound_dms.clone(),
-            s.read_mentions.clone(),
-            s.join.as_ref().map(|j| {
-                json!({
-                    "ownerId": j.owner_id,
-                    "phase": j.phase,
-                    "tried": j.tried,
-                    "expected": j.expected,
-                })
-            }),
-        )
-    });
+    let (status, error, loaded, current, rooms, kept, outbound, read_mentions, join, outbox) =
+        STATE.with(|s| {
+            let s = s.borrow();
+            (
+                s.status.as_str().to_string(),
+                s.error.clone(),
+                s.loaded,
+                s.current,
+                s.rooms.values().cloned().collect::<Vec<_>>(),
+                s.kept.clone(),
+                s.outbound_dms.clone(),
+                s.read_mentions.clone(),
+                s.join.as_ref().map(|j| {
+                    json!({
+                        "ownerId": j.owner_id,
+                        "phase": j.phase,
+                        "tried": j.tried,
+                        "expected": j.expected,
+                    })
+                }),
+                s.outbox.clone(),
+            )
+        });
     let rooms_json: Vec<Value> = rooms
         .iter()
         .map(|r| {
             let empty = Vec::new();
             let kept_for_room = kept.get(&r.owner_vk.to_bytes()).unwrap_or(&empty);
-            build_room_json(r, kept_for_room)
+            build_room_json(r, kept_for_room, &outbox)
         })
         .collect();
     let joined_ids: HashSet<String> = rooms.iter().map(|r| room_id_of(&r.owner_vk)).collect();
@@ -3375,7 +3668,16 @@ fn build_snapshot() -> Value {
         .and_then(|r| {
             r.self_vk()
                 .map(|vk| MemberId::from(&vk))
-                .map(|id| (id, build_room_json(r, kept.get(&r.owner_vk.to_bytes()).map(Vec::as_slice).unwrap_or(&[]))))
+                .map(|id| {
+                    (
+                        id,
+                        build_room_json(
+                            r,
+                            kept.get(&r.owner_vk.to_bytes()).map(Vec::as_slice).unwrap_or(&[]),
+                            &outbox,
+                        ),
+                    )
+                })
         })
         .map(|(id, room_json)| {
             json!({

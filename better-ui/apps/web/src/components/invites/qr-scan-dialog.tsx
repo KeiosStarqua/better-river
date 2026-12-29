@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { QrCodeIcon, XIcon } from '@phosphor-icons/react'
+import jsQR from 'jsqr'
 import { Button } from '@better-river/ui/components/button'
 import {
   Dialog,
@@ -23,7 +24,7 @@ function detectorCtor(): DetectorCtor | null {
 }
 
 export function qrScanSupported(): boolean {
-  return typeof window !== 'undefined' && detectorCtor() !== null
+  return typeof window !== 'undefined' && typeof document !== 'undefined'
 }
 
 function isOpaqueOrigin(): boolean {
@@ -43,15 +44,44 @@ function errorMessage(err: unknown): string {
   return message || 'Could not scan a QR code.'
 }
 
-async function detectFromSource(
-  detector: BarcodeDetectorLike,
+async function detectRawFromSource(
   source: ImageBitmapSource | HTMLVideoElement,
 ): Promise<string | null> {
-  const results = await detector.detect(source)
-  for (const result of results) {
-    if (result.rawValue?.trim()) return result.rawValue
+  const Ctor = detectorCtor()
+  if (Ctor) {
+    try {
+      const detector = new Ctor({ formats: ['qr_code'] })
+      const results = await detector.detect(source)
+      for (const result of results) {
+        if (result.rawValue?.trim()) return result.rawValue
+      }
+      if (results.length > 0) return null
+    } catch {
+      // Fall through to the WASM decoder.
+    }
   }
-  return null
+  const width =
+    source instanceof HTMLVideoElement
+      ? source.videoWidth
+      : 'width' in source
+        ? Number(source.width)
+        : 0
+  const height =
+    source instanceof HTMLVideoElement
+      ? source.videoHeight
+      : 'height' in source
+        ? Number(source.height)
+        : 0
+  if (!width || !height) return null
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) return null
+  ctx.drawImage(source as CanvasImageSource, 0, 0, width, height)
+  const image = ctx.getImageData(0, 0, width, height)
+  const decoded = jsQR(image.data, width, height)
+  return decoded?.data?.trim() ? decoded.data : null
 }
 
 export function QrScanDialog({
@@ -93,11 +123,6 @@ export function QrScanDialog({
       setScanning(false)
       return
     }
-    const Ctor = detectorCtor()
-    if (!Ctor) {
-      setError('This browser cannot scan QR codes. Paste the code instead.')
-      return
-    }
     if (isOpaqueOrigin()) {
       // The deployed gateway iframe has an opaque origin, so getUserMedia is
       // blocked; the still-photo input below handles scanning there.
@@ -107,7 +132,6 @@ export function QrScanDialog({
     let timer: number | null = null
     setError(null)
     setScanning(true)
-    const detector = new Ctor({ formats: ['qr_code'] })
     navigator.mediaDevices
       ?.getUserMedia({ video: { facingMode: { ideal: 'environment' } } })
       .then(async (stream) => {
@@ -125,7 +149,7 @@ export function QrScanDialog({
         timer = window.setInterval(() => {
           const current = videoRef.current
           if (!current || current.readyState < 2) return
-          void detectFromSource(detector, current)
+          void detectRawFromSource(current)
             .then((raw) => {
               if (raw && !cancelled) acceptRef.current(raw)
             })
@@ -146,16 +170,10 @@ export function QrScanDialog({
   }, [open, stopCamera])
 
   const handleFile = async (file: File) => {
-    const Ctor = detectorCtor()
-    if (!Ctor) {
-      setError('This browser cannot scan QR codes. Paste the code instead.')
-      return
-    }
     setError(null)
     try {
       const bitmap = await createImageBitmap(file)
-      const detector = new Ctor({ formats: ['qr_code'] })
-      const raw = await detectFromSource(detector, bitmap)
+      const raw = await detectRawFromSource(bitmap)
       bitmap.close()
       if (raw) accept(raw)
       else setError('No QR code was found in that photo. Try again, or paste the code.')

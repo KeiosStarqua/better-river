@@ -40,6 +40,7 @@ interface MessageItemProps {
   roomId: string
   message: Message
   grouped: boolean
+  groupKey: string
   isSelf: boolean
   members: Member[]
   highlighted: boolean
@@ -102,6 +103,7 @@ function ChatMessageItem({
   roomId,
   message,
   grouped,
+  groupKey,
   isSelf,
   members,
   highlighted,
@@ -124,6 +126,7 @@ function ChatMessageItem({
   const canModerate = Boolean(store.identity.isOwner || selfMember?.isDeputy)
   const canBanNewcomer =
     !readOnly && !isSelf && Boolean(author?.isNewcomer) && canModerate
+  const isPending = message.state === 'sending' || message.state === 'failed'
 
   const { toggleReaction, retryMessage, updateUi } = store
 
@@ -176,8 +179,15 @@ function ChatMessageItem({
       ref={translation.observe}
       id={message.id}
       data-testid={`message-item-${message.id}`}
+      data-message-row="true"
+      data-copy-author={message.authorName}
+      data-copy-time={formatTime(message.timestamp)}
+      data-copy-group={groupKey}
+      data-copy-text={message.body}
+      data-copy-quote-author={message.replyTo?.authorName}
+      data-copy-quote-text={message.replyTo?.preview}
       onClick={(event) => {
-        if (readOnly || editing) return
+        if (readOnly || editing || isPending) return
         if (typeof window === 'undefined' || window.innerWidth >= 768) return
         const target = event.target as HTMLElement
         if (
@@ -295,11 +305,13 @@ function ChatMessageItem({
             </div>
           </div>
         ) : (
-          <Markdown
-            text={displayText}
-            members={members}
-            onMentionClick={(memberId) => updateUi({ memberInfoId: memberId })}
-          />
+          <div data-copy-body="true">
+            <Markdown
+              text={displayText}
+              members={members}
+              onMentionClick={(memberId) => updateUi({ memberInfoId: memberId })}
+            />
+          </div>
         )}
         <MessageTranslationStatus
           messageId={message.id}
@@ -307,26 +319,51 @@ function ChatMessageItem({
         />
 
         {message.state === 'sending' && (
-          <span className="mt-1 inline-flex items-center gap-1 text-[11px] text-text-muted">
+          <span
+            data-testid={`message-sending-${message.id}`}
+            className="mt-1 inline-flex items-center gap-1 text-[11px] text-text-muted"
+          >
             <SpinnerGapIcon className="size-3 animate-spin" aria-hidden="true" />
             Sending…
           </span>
         )}
         {message.state === 'failed' && (
-          <span className="mt-1 inline-flex items-center gap-1 text-[11px] text-danger-text">
+          <span
+            data-testid={`message-failed-${message.id}`}
+            className="mt-1 inline-flex flex-wrap items-center gap-1 text-[11px] text-danger-text"
+          >
             <WarningCircleIcon className="size-3.5" aria-hidden="true" />
-            Failed to send
+            <span title={message.error ?? undefined}>
+              Failed to send{message.error ? `: ${message.error}` : ''}
+            </span>
             <button
               type="button"
-              onClick={() => retryMessage(roomId, message.id)}
+              data-testid={`message-retry-${message.id}`}
+              onClick={() => void retryMessage(roomId, message.id)}
               className="font-medium underline underline-offset-2 hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             >
               Retry
             </button>
+            <button
+              type="button"
+              data-testid={`message-edit-draft-${message.id}`}
+              onClick={() => void store.returnFailedToDraft(roomId, message.id)}
+              className="font-medium underline underline-offset-2 hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              Edit as draft
+            </button>
+            <button
+              type="button"
+              data-testid={`message-discard-${message.id}`}
+              onClick={() => void store.discardFailedMessage(roomId, message.id)}
+              className="font-medium underline underline-offset-2 hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              Discard
+            </button>
           </span>
         )}
 
-        {message.reactions.length > 0 && (
+        {!isPending && message.reactions.length > 0 && (
           <div className="flex flex-wrap items-center gap-1">
             {message.reactions.map((reaction) => (
               <button
@@ -352,7 +389,7 @@ function ChatMessageItem({
         )}
       </div>
 
-      {!readOnly ? (
+      {!readOnly && !isPending ? (
         <button
           type="button"
           data-testid="mobile-message-actions-entry"
@@ -363,7 +400,7 @@ function ChatMessageItem({
           Message options
         </button>
       ) : null}
-      {sheetOpen && !readOnly ? (
+      {sheetOpen && !readOnly && !isPending ? (
         <MobileMessageSheet
           message={message}
           isSelf={isSelf}
@@ -380,7 +417,7 @@ function ChatMessageItem({
         className={cn(
           'absolute right-3 z-20 hidden items-center gap-0.5 rounded-lg border border-border bg-panel p-0.5 opacity-0 shadow-sm transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 md:flex',
           grouped ? 'top-0' : 'top-0.5',
-          readOnly && 'hidden',
+          (readOnly || isPending) && 'hidden',
         )}
       >
         <EmojiPicker

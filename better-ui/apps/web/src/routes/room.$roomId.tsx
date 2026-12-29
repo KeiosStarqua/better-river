@@ -1,11 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { ArrowLeftIcon, HashIcon } from '@phosphor-icons/react'
 import { MessageInput } from '#/components/conversation/message-input'
 import { MessageList } from '#/components/conversation/message-list'
 import { RoomHeader } from '#/components/conversation/room-header'
-import type { ReplyTarget } from '#/components/conversation/types'
-import { useAppStore } from '#/lib/store'
+import { draftKey, useAppStore } from '#/lib/store'
 import type { Member } from '#/lib/types'
 
 export const Route = createFileRoute('/room/$roomId')({
@@ -50,12 +49,19 @@ function RoomNotFound() {
 function RoomPage() {
   const { roomId } = Route.useParams()
   const store = useAppStore()
-  const { selectRoom, markRoomRead, rooms, messagesByRoom, membersByRoom } = store
-  const [replyTarget, setReplyTarget] = useState<ReplyTarget | null>(null)
+  const {
+    selectRoom,
+    markRoomRead,
+    setDraftReply,
+    drafts,
+    identity,
+    rooms,
+    messagesByRoom,
+    membersByRoom,
+  } = store
 
   useEffect(() => {
     selectRoom(roomId)
-    setReplyTarget(null)
   }, [roomId, selectRoom])
 
   const latestMessageId = messagesByRoom[roomId]?.at(-1)?.id ?? null
@@ -70,6 +76,7 @@ function RoomPage() {
 
   const messages = messagesByRoom[roomId] ?? []
   const members = membersByRoom[roomId] ?? collectMembers(membersByRoom)
+  const replyTarget = drafts[draftKey(roomId, identity.id)]?.replyTo ?? null
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
@@ -78,14 +85,14 @@ function RoomPage() {
         roomId={room.id}
         messages={messages}
         members={members}
-        onReply={setReplyTarget}
+        onReply={(target) => setDraftReply(room.id, target)}
       />
       <MessageInput
         roomId={room.id}
         members={members}
         placeholder={`Message ${room.name}`}
         replyTo={replyTarget}
-        onCancelReply={() => setReplyTarget(null)}
+        onCancelReply={() => setDraftReply(room.id, null)}
       />
     </div>
   )

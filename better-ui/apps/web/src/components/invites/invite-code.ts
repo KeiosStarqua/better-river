@@ -31,7 +31,8 @@ export function extractInviteCode(input: string): string | null {
   }
   if (candidate.length < MIN_CODE_LENGTH) return null
   if (!/^[1-9A-HJ-NP-Za-km-z]+$/.test(candidate)) return null
-  if (decodeBase58(candidate)?.length === ROOM_KEY_BYTES) return null
+  const bytes = decodeBase58(candidate)?.length
+  if (bytes === ROOM_KEY_BYTES || bytes === SHORT_ROOM_BYTES) return null
   return candidate
 }
 
@@ -41,6 +42,7 @@ export function extractInviteCode(input: string): string | null {
 const BASE58_ALPHABET =
   '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
 const ROOM_KEY_BYTES = 32
+const SHORT_ROOM_BYTES = 16
 
 function decodeBase58(value: string): Uint8Array | null {
   let num = 0n
@@ -67,6 +69,18 @@ export function extractRoomKey(input: string): string | null {
   const candidate = match ? percentDecode(match[1]) : trimmed
   if (!/^[1-9A-HJ-NP-Za-km-z]{32,50}$/.test(candidate)) return null
   return decodeBase58(candidate)?.length === ROOM_KEY_BYTES ? candidate : null
+}
+
+// A room link or bare value that may be a full key or a short handle. The
+// bridge resolves short handles through the generation-1 resolver contract.
+export function extractRoomReference(input: string): string | null {
+  const trimmed = input.trim()
+  if (!trimmed) return null
+  const match = trimmed.match(/[?&#]room=([^&#\s]+)/)
+  const candidate = match ? percentDecode(match[1]) : trimmed
+  if (!/^[1-9A-HJ-NP-Za-km-z]+$/.test(candidate)) return null
+  const length = decodeBase58(candidate)?.length
+  return length === ROOM_KEY_BYTES || length === SHORT_ROOM_BYTES ? candidate : null
 }
 
 export const INVALID_INVITE_MESSAGE =

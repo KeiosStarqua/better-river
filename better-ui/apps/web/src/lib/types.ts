@@ -104,6 +104,17 @@ export interface AppUiState {
   inviteViaDmMemberId: string | null
 }
 
+export interface DraftReply {
+  id: string
+  authorName: string
+  preview: string
+}
+
+export interface Draft {
+  text: string
+  replyTo: DraftReply | null
+}
+
 export interface CreateRoomInput {
   name: string
   description: string

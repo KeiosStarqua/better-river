@@ -56,6 +56,7 @@ export interface Message {
   }
   mentions?: string[]
   state?: SendState
+  error?: string | null
 }
 
 export interface Room {

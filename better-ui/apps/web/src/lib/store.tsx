@@ -23,6 +23,7 @@ import {
   type BridgeSnapshot,
   type BridgeViewedRoom,
 } from '@better-river/client'
+import { installCopySelectionHandler } from './copy-selection'
 import { translationManager } from './translation'
 import {
   installNotificationBridge,
@@ -37,6 +38,8 @@ import type {
   CreateRoomInput,
   DiscoverRoom,
   DmThread,
+  Draft,
+  DraftReply,
   Identity,
   Invitation,
   Member,
@@ -78,6 +81,10 @@ const FALLBACK_EMPTY: Identity = {
 
 function emptyUi(): AppUiState {
   return { ...EMPTY_UI }
+}
+
+export function draftKey(roomId: string, identityId: string): string {
+  return `${roomId}:${identityId}`
 }
 
 function hueFor(id: string): number {
@@ -251,6 +258,7 @@ export interface AppStore {
   loaded: boolean
   theme: ThemeMode
   notificationPrefs: Record<string, RoomNotificationPrefs>
+  drafts: Record<string, Draft>
   ui: AppUiState
 
   selectRoom: (roomId: string | null) => void
@@ -261,9 +269,15 @@ export interface AppStore {
   setConnectionStatus: (status: SyncStatus) => void
   setTheme: (theme: ThemeMode) => void
   updateUi: (patch: Partial<AppUiState>) => void
+  setDraftText: (roomId: string, text: string) => void
+  setDraftReply: (roomId: string, reply: DraftReply | null) => void
+  clearDraft: (roomId: string, ifText?: string) => void
 
-  sendMessage: (roomId: string, body: string, replyToId?: string) => void
-  retryMessage: (roomId: string, messageId: string) => void
+  sendMessage: (roomId: string, body: string, replyToId?: string) => Promise<string | null>
+  retryMessage: (roomId: string, messageId: string) => Promise<boolean>
+  discardFailedMessage: (roomId: string, messageId: string) => Promise<boolean>
+  returnFailedToDraft: (roomId: string, messageId: string) => Promise<boolean>
+  resolveRoomInput: (raw: string) => Promise<string | null>
   toggleReaction: (roomId: string, messageId: string, emoji: string) => void
   editMessage: (roomId: string, messageId: string, text: string) => Promise<boolean>
   deleteMessage: (roomId: string, messageId: string) => Promise<boolean>
@@ -345,6 +359,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     Record<string, RoomNotificationPrefs>
   >(() => loadRoomNotificationPrefs())
   const [ui, setUi] = useState<AppUiState>(emptyUi)
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const activeRoomRef = useRef<string | null>(null)
   const roomsRef = useRef<Room[]>([])
   const activeDmMemberRef = useRef<string | null>(null)
@@ -361,6 +376,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [notificationPrefs])
 
   useEffect(() => installNotificationBridge(), [])
+  useEffect(() => installCopySelectionHandler(), [])
 
   const processSnapshotNotifications = useCallback(
     (snapshot: BridgeSnapshot, next: ReturnType<typeof applySnapshotToState>) => {
@@ -549,6 +565,35 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     setUi((prev) => ({ ...prev, ...patch }))
   }, [])
 
+  const setDraftText = useCallback((roomId: string, text: string) => {
+    const key = draftKey(roomId, identity.id)
+    setDrafts((prev) => {
+      const current = prev[key] ?? { text: '', replyTo: null }
+      if (current.text === text) return prev
+      return { ...prev, [key]: { ...current, text } }
+    })
+  }, [identity.id])
+
+  const setDraftReply = useCallback((roomId: string, reply: DraftReply | null) => {
+    const key = draftKey(roomId, identity.id)
+    setDrafts((prev) => {
+      const current = prev[key] ?? { text: '', replyTo: null }
+      return { ...prev, [key]: { ...current, replyTo: reply } }
+    })
+  }, [identity.id])
+
+  const clearDraft = useCallback((roomId: string, ifText?: string) => {
+    const key = draftKey(roomId, identity.id)
+    setDrafts((prev) => {
+      const current = prev[key]
+      if (!current) return prev
+      if (ifText !== undefined && current.text !== ifText) return prev
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
+  }, [identity.id])
+
   const selectRoom = useCallback((roomId: string | null) => {
     activeRoomRef.current = roomId
     setActiveRoomId(roomId)
@@ -573,21 +618,88 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  const sendMessage = useCallback((roomId: string, body: string, replyToId?: string) => {
+  const sendMessage = useCallback(async (
+    roomId: string,
+    body: string,
+    replyToId?: string,
+  ): Promise<string | null> => {
     const trimmed = body.trim()
-    if (!roomId || !trimmed) return
-    bridgeApi
-      .sendMessage(roomId, trimmed, replyToId)
-      .then(() => refresh())
-      .catch((err) => {
-        toast.error(`Could not send message: ${errorMessage(err)}`)
-        refresh()
-      })
+    if (!roomId || !trimmed) return null
+    try {
+      const id = await bridgeApi.sendMessage(roomId, trimmed, replyToId)
+      refresh()
+      return id
+    } catch (err) {
+      toast.error(`Could not send message: ${errorMessage(err)}`)
+      refresh()
+      return null
+    }
   }, [refresh])
 
-  const retryMessage = useCallback(() => {
-    refresh()
+  const retryMessage = useCallback(async (roomId: string, messageId: string) => {
+    try {
+      await bridgeApi.retryMessage(roomId, messageId)
+      refresh()
+      return true
+    } catch (err) {
+      toast.error(`Could not retry message: ${errorMessage(err)}`)
+      refresh()
+      return false
+    }
   }, [refresh])
+
+  const discardFailedMessage = useCallback(async (roomId: string, messageId: string) => {
+    try {
+      await bridgeApi.discardOutboxMessage(roomId, messageId)
+      refresh()
+      return true
+    } catch (err) {
+      toast.error(`Could not discard message: ${errorMessage(err)}`)
+      refresh()
+      return false
+    }
+  }, [refresh])
+
+  const returnFailedToDraft = useCallback(async (roomId: string, messageId: string) => {
+    const message = (messagesByRoom[roomId] ?? []).find((item) => item.id === messageId)
+    try {
+      await bridgeApi.discardOutboxMessage(roomId, messageId)
+    } catch (err) {
+      toast.error(`Could not return message to draft: ${errorMessage(err)}`)
+      refresh()
+      return false
+    }
+    if (message) {
+      const key = draftKey(roomId, identity.id)
+      setDrafts((prev) => {
+        const current = prev[key] ?? { text: '', replyTo: null }
+        const failed = message.body
+        const text =
+          !current.text.trim() || current.text === failed
+            ? failed
+            : `${failed}\n\n${current.text}`
+        const replyTo: DraftReply | null = message.replyTo
+          ? {
+              id: message.replyTo.messageId ?? '',
+              authorName: message.replyTo.authorName,
+              preview: message.replyTo.preview,
+            }
+          : current.replyTo
+        return { ...prev, [key]: { text, replyTo } }
+      })
+    }
+    refresh()
+    return true
+  }, [identity.id, messagesByRoom, refresh])
+
+  const resolveRoomInput = useCallback(async (raw: string): Promise<string | null> => {
+    try {
+      return await bridgeApi.resolveRoomInput(raw)
+    } catch (err) {
+      toast.error(`Could not open room: ${errorMessage(err)}`)
+      return null
+    }
+  }, [])
 
   const toggleReaction = useCallback((roomId: string, messageId: string, emoji: string) => {
     bridgeApi
@@ -1186,6 +1298,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       loaded,
       theme,
       notificationPrefs,
+      drafts,
       ui,
       selectRoom,
       selectDm,
@@ -1195,8 +1308,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       setConnectionStatus,
       setTheme,
       updateUi,
+      setDraftText,
+      setDraftReply,
+      clearDraft,
       sendMessage,
       retryMessage,
+      discardFailedMessage,
+      returnFailedToDraft,
+      resolveRoomInput,
       toggleReaction,
       editMessage,
       deleteMessage,
@@ -1260,13 +1379,20 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       loaded,
       theme,
       notificationPrefs,
+      drafts,
       ui,
       selectRoom,
       selectDm,
       toggleMembersPanel,
       updateUi,
+      setDraftText,
+      setDraftReply,
+      clearDraft,
       sendMessage,
       retryMessage,
+      discardFailedMessage,
+      returnFailedToDraft,
+      resolveRoomInput,
       toggleReaction,
       editMessage,
       deleteMessage,

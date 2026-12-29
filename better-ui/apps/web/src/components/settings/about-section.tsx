@@ -10,7 +10,7 @@ export function AboutSection() {
         <Badge variant="secondary" className="font-mono">
           v0.1.0
         </Badge>
-        <span className="text-xs text-text-muted">Mock rewrite</span>
+        <span className="text-xs text-text-muted">Freenet</span>
       </div>
 
       <p className="text-sm text-text-muted">

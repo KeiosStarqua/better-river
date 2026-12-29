@@ -85,6 +85,15 @@ async fn decode_room_link(value: &str) -> Result<VerifyingKey, String> {
     }
 }
 
+pub(crate) async fn resolve_room_input_impl(raw: String) -> Result<String, String> {
+    let param = room_param(&raw);
+    if param.is_empty() {
+        return Err("This room link has no room key in it.".into());
+    }
+    let owner = decode_room_link(&param).await?;
+    Ok(room_id_of(&owner))
+}
+
 async fn fetch_state_by_id(id: ContractInstanceId, subscribe: bool) -> Result<Option<Vec<u8>>, String> {
     let id_bytes = id.as_bytes().to_vec();
     let (tx, rx) = oneshot::channel();
@@ -348,7 +357,7 @@ pub(crate) fn viewed_snapshot_json() -> Value {
     let Some(v) = viewed else { return Value::Null };
     let room = v.room.as_ref().map(|r| {
         let kept = STATE.with(|s| s.borrow().kept.get(&r.owner_vk.to_bytes()).cloned().unwrap_or_default());
-        let mut j = build_room_json(r, &kept);
+        let mut j = build_room_json(r, &kept, &[]);
         if let Some(obj) = j.as_object_mut() {
             obj.insert("joined".into(), json!(false));
             obj.insert("readOnly".into(), json!(true));

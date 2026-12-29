@@ -14,7 +14,7 @@ import {
 } from '@phosphor-icons/react'
 import { cn } from '@better-river/ui/lib/utils'
 import { avatarStyle, initials } from '#/lib/format'
-import { useAppStore } from '#/lib/store'
+import { draftKey, useAppStore } from '#/lib/store'
 import type { Member } from '#/lib/types'
 import { EmojiPicker } from './emoji-picker'
 import type { ReplyTarget } from './types'
@@ -51,8 +51,9 @@ export function MessageInput({
   replyTo = null,
   onCancelReply,
 }: MessageInputProps) {
-  const { identity, sendMessage } = useAppStore()
-  const [body, setBody] = useState('')
+  const { identity, drafts, setDraftText, clearDraft, sendMessage } = useAppStore()
+  const body = drafts[draftKey(roomId, identity.id)]?.text ?? ''
+  const setBody = (next: string) => setDraftText(roomId, next)
   const [mention, setMention] = useState<MentionTrigger | null>(null)
   const [mentionIndex, setMentionIndex] = useState(0)
   const dismissedRef = useRef(false)
@@ -61,11 +62,10 @@ export function MessageInput({
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
-    setBody('')
     setMention(null)
     setMentionIndex(0)
     dismissedRef.current = false
-  }, [roomId])
+  }, [roomId, identity.id])
 
   useEffect(() => {
     const ta = textareaRef.current
@@ -131,14 +131,17 @@ export function MessageInput({
   }
 
   const send = () => {
-    const trimmed = body.trim()
+    const sentText = body
+    const trimmed = sentText.trim()
     if (!trimmed) return
-    sendMessage(roomId, trimmed, replyTo?.id)
-    setBody('')
-    setMention(null)
-    setMentionIndex(0)
-    onCancelReply?.()
-    requestAnimationFrame(() => textareaRef.current?.focus())
+    void sendMessage(roomId, trimmed, replyTo?.id).then((id) => {
+      if (!id) return
+      clearDraft(roomId, sentText)
+      setMention(null)
+      setMentionIndex(0)
+      onCancelReply?.()
+      requestAnimationFrame(() => textareaRef.current?.focus())
+    })
   }
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {

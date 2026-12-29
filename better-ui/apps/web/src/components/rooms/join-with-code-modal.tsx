@@ -18,6 +18,7 @@ import {
   INVALID_INVITE_MESSAGE,
   extractInviteCode,
   extractRoomKey,
+  extractRoomReference,
 } from '#/components/invites/invite-code'
 import { QrScanDialog, qrScanSupported } from '#/components/invites/qr-scan-dialog'
 
@@ -37,20 +38,29 @@ function JoinCodeForm({ onClose }: { onClose: () => void }) {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const roomKey = extractRoomKey(code)
-    const extracted = roomKey ? null : extractInviteCode(code)
-    if (!roomKey && !extracted) {
+    const roomRef = roomKey ? null : extractRoomReference(code)
+    const extracted = roomKey || roomRef ? null : extractInviteCode(code)
+    if (!roomKey && !roomRef && !extracted) {
       setError(INVALID_INVITE_MESSAGE)
       return
     }
     if (joining) return
     setJoining(true)
+    const resolvedKey = roomKey ?? (roomRef ? await store.resolveRoomInput(roomRef) : null)
+    if (roomKey || roomRef) {
+      if (!resolvedKey) {
+        setJoining(false)
+        setError('Could not resolve that room link or short handle.')
+        return
+      }
+    }
     const alreadyJoined = Boolean(
-      roomKey && store.rooms.some((room) => room.id === roomKey),
+      resolvedKey && store.rooms.some((room) => room.id === resolvedKey),
     )
-    const roomId = roomKey
+    const roomId = resolvedKey
       ? alreadyJoined
-        ? roomKey
-        : await store.joinRoom(roomKey)
+        ? resolvedKey
+        : await store.joinRoom(resolvedKey)
       : await store.acceptInvitationCode(extracted!)
     setJoining(false)
     if (!roomId) {

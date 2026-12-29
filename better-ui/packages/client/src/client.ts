@@ -91,6 +91,12 @@ export const bridgeApi = {
     ),
   sendMessage: async (roomId: string, body: string, replyToId?: string) =>
     (await openBridge()).send_message(roomId, body, replyToId ?? null),
+  retryMessage: async (roomId: string, messageId: string) =>
+    (await openBridge()).retry_message(roomId, messageId),
+  discardOutboxMessage: async (roomId: string, messageId: string) =>
+    (await openBridge()).discard_outbox_message(roomId, messageId),
+  resolveRoomInput: async (raw: string) =>
+    (await openBridge()).resolve_room_input(raw),
   toggleReaction: async (roomId: string, messageId: string, emoji: string) =>
     (await openBridge()).toggle_reaction(roomId, messageId, emoji),
   editMessage: async (roomId: string, messageId: string, text: string) =>

@@ -26,6 +26,7 @@
     "@tanstack/react-start": "1.170.3",
     "@tanstack/router-core": "1.173.1",
     "franc": "^6.2.0",
+    "jsqr": "^1.4.0",
     "motion": "^15.0.3",
     "qrcode": "^1.5.4",
     "react": "^19.2.0",

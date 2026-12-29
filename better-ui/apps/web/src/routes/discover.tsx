@@ -18,7 +18,7 @@ import {
 } from '@better-river/ui/components/select'
 import { useAppStore } from '#/lib/store'
 import { DiscoverRoomCard } from '#/components/discover/discover-room-card'
-import { extractRoomKey } from '#/components/invites/invite-code'
+import { extractRoomKey, extractRoomReference } from '#/components/invites/invite-code'
 
 export const Route = createFileRoute('/discover')({
   component: DiscoverPage,
@@ -39,7 +39,10 @@ function DiscoverPage() {
   const [category, setCategory] = useState('All')
   const [sort, setSort] = useState<SortKey>('active')
   const [openingRoom, setOpeningRoom] = useState(false)
-  const roomKeyQuery = useMemo(() => extractRoomKey(query), [query])
+  const roomKeyQuery = useMemo(
+    () => extractRoomKey(query) ?? extractRoomReference(query),
+    [query],
+  )
 
   useEffect(() => {
     openDiscover().catch(() => {
@@ -86,16 +89,27 @@ function DiscoverPage() {
     setCategory('All')
   }
 
-  async function openRoomByKey(roomKey: string) {
+  async function openRoomByKey(candidate: string) {
     if (openingRoom) return
+    setOpeningRoom(true)
+    let roomKey = extractRoomKey(candidate)
+    if (!roomKey) {
+      roomKey = await store.resolveRoomInput(candidate)
+    }
+    if (!roomKey) {
+      setOpeningRoom(false)
+      return
+    }
     const existing = store.rooms.find((room) => room.id === roomKey)
     if (!existing) {
-      setOpeningRoom(true)
       const joinedId = await store.joinRoom(roomKey)
-      setOpeningRoom(false)
-      if (!joinedId) return
+      if (!joinedId) {
+        setOpeningRoom(false)
+        return
+      }
       roomKey = joinedId
     }
+    setOpeningRoom(false)
     store.selectRoom(roomKey)
     store.setMobileView('chat')
     void navigate({ to: '/room/$roomId', params: { roomId: roomKey } })

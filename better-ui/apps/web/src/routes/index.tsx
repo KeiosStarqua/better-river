@@ -4,7 +4,7 @@ import { HashIcon, PlusIcon, CompassIcon } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { Button } from '@better-river/ui/components/button'
 import { useAppStore } from '#/lib/store'
-import { extractRoomKey } from '#/components/invites/invite-code'
+import { extractRoomKey, extractRoomReference } from '#/components/invites/invite-code'
 
 export const Route = createFileRoute('/')({
   component: HomePage,
@@ -24,10 +24,31 @@ function HomePage() {
   // A Freenet share link (`freenet.org/open#<contract>/?room=<owner key>`)
   // puts the room address in the web app's URL/query; opened on Better River's
   // origin it opens or joins that public room.
-  const roomLinkKey = useMemo(() => {
+  const roomLinkRef = useMemo(() => {
+    if (typeof window === 'undefined') return null
+    return extractRoomReference(window.location.href)
+  }, [])
+  const [roomLinkKey, setRoomLinkKey] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null
     return extractRoomKey(window.location.href)
-  }, [])
+  })
+  const [roomLinkResolving, setRoomLinkResolving] = useState(
+    Boolean(roomLinkRef && !roomLinkKey),
+  )
+  const { resolveRoomInput } = store
+  useEffect(() => {
+    if (!roomLinkResolving || !roomLinkRef || roomLinkKey) return
+    let cancelled = false
+    void resolveRoomInput(roomLinkRef).then((resolved) => {
+      if (cancelled) return
+      setRoomLinkResolving(false)
+      if (resolved) setRoomLinkKey(resolved)
+      else setRoomOpenFailed(true)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [roomLinkRef, roomLinkResolving, roomLinkKey, resolveRoomInput])
   const linkedRoom = roomLinkKey
     ? store.rooms.find((room) => room.id === roomLinkKey)
     : null
@@ -62,7 +83,11 @@ function HomePage() {
     }
   }, [inviteCode, roomLinkKey, linkedRoom, targetId, store, navigate])
 
-  if (targetId || (roomLinkKey && !roomOpenFailed && !linkedRoom)) {
+  if (
+    targetId ||
+    roomLinkResolving ||
+    (roomLinkKey && !roomOpenFailed && !linkedRoom)
+  ) {
     return (
       <div className="flex h-full items-center justify-center text-sm text-text-muted">
         Opening room…
