@@ -62,7 +62,7 @@ export function RoomHeader({ room }: { room: Room }) {
   }
 
   return (
-    <header className="flex shrink-0 items-center gap-3 border-b border-border bg-panel px-3 py-2.5 sm:px-4">
+    <header className="flex h-18 shrink-0 items-center gap-3 border-b border-border bg-panel px-3 sm:px-4">
       <div
         aria-hidden="true"
         className="flex size-10 shrink-0 select-none items-center justify-center rounded-xl text-sm font-bold"

@@ -296,7 +296,7 @@ export function RoomsRail() {
         store.mobileView === 'rooms' ? 'flex' : 'hidden md:flex',
       )}
     >
-      <header className="flex shrink-0 flex-col gap-2 border-b border-border px-3 pb-3 pt-3">
+      <header className="flex h-18 shrink-0 flex-col justify-center gap-1 border-b border-border px-3 py-2">
         <div className="flex items-center gap-2">
           <img
             src={`${import.meta.env.BASE_URL}river_logo.svg`}

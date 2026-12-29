@@ -111,7 +111,7 @@ function PublicRoomPage() {
         data-testid="viewed-room"
         className="flex h-full min-h-0 flex-col bg-panel"
       >
-        <header className="flex shrink-0 items-center gap-3 border-b border-border bg-panel px-3 py-2.5 sm:px-4">
+        <header className="flex h-18 shrink-0 items-center gap-3 border-b border-border bg-panel px-3 sm:px-4">
           <div
             aria-hidden="true"
             className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface text-sm font-bold text-text"

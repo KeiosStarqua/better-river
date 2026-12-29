@@ -196,7 +196,7 @@ export function MembersPanel() {
         data-testid="members-panel"
         className="flex h-full min-h-0 w-full flex-col bg-panel text-text"
       >
-        <header className="flex items-center gap-2 border-b border-border px-4 py-3">
+        <header className="flex h-18 shrink-0 items-center gap-2 border-b border-border px-4">
           <Button
             variant="ghost"
             size="icon-sm"
@@ -278,7 +278,7 @@ export function MembersPanel() {
       data-testid="members-panel"
       className="flex h-full min-h-0 w-full flex-col bg-panel text-text"
     >
-      <header className="flex items-center gap-2 border-b border-border px-4 py-3">
+      <header className="flex h-18 shrink-0 items-center gap-2 border-b border-border px-4">
         <UsersIcon className="size-4 text-text-muted" aria-hidden="true" />
         <h2 className="text-sm font-semibold text-text">Members</h2>
         <span
