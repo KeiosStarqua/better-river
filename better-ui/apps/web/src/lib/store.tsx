@@ -240,6 +240,7 @@ export interface AppStore {
   declineInvitation: (invitationId: string) => void
   receiveInvitationCode: (code: string) => void
   reorderRoom: (roomId: string, direction: 'up' | 'down') => void
+  moveRoom: (roomId: string, toIndex: number) => void
   setNotificationPref: (roomId: string, level: RoomNotificationPrefs['level']) => void
   markMentionRead: (mentionId: string) => void
   markAllMentionsRead: () => void
@@ -615,6 +616,19 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
+  const moveRoom = useCallback((roomId: string, toIndex: number) => {
+    setRooms((prev) => {
+      const index = prev.findIndex((room) => room.id === roomId)
+      if (index < 0 || toIndex < 0 || toIndex >= prev.length || index === toIndex) {
+        return prev
+      }
+      const next = [...prev]
+      const [item] = next.splice(index, 1)
+      next.splice(toIndex, 0, item)
+      return next
+    })
+  }, [])
+
   const setNotificationPref = useCallback(
     (roomId: string, level: RoomNotificationPrefs['level']) => {
       setNotificationPrefs((prev) => ({ ...prev, [roomId]: { level } }))
@@ -704,6 +718,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       declineInvitation,
       receiveInvitationCode,
       reorderRoom,
+      moveRoom,
       setNotificationPref,
       markMentionRead,
       markAllMentionsRead,
@@ -752,6 +767,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       declineInvitation,
       receiveInvitationCode,
       reorderRoom,
+      moveRoom,
       setNotificationPref,
       markMentionRead,
       markAllMentionsRead,

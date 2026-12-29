@@ -11,6 +11,7 @@ import {
   DesktopIcon,
   DotsThreeVerticalIcon,
   GearIcon,
+  DotsSixVerticalIcon,
   KeyIcon,
   LockIcon,
   MagnifyingGlassIcon,
@@ -38,6 +39,8 @@ import {
   DropdownMenuTrigger,
 } from '@better-river/ui/components/dropdown-menu'
 import { StatusDot } from '@better-river/ui/components/arc/status-dot/status-dot'
+import { DragDropProvider } from '@dnd-kit/react'
+import { isSortable, useSortable } from '@dnd-kit/react/sortable'
 import { cn } from '@better-river/ui/lib/utils'
 import { useAppStore } from '#/lib/store'
 import type { Member, SyncStatus, ThemeMode } from '#/lib/types'
@@ -101,6 +104,39 @@ function AvatarDisc({
     >
       {initials(name)}
     </span>
+  )
+}
+
+function SortableRoom({
+  id,
+  index,
+  disabled,
+  children,
+}: {
+  id: string
+  index: number
+  disabled: boolean
+  children: ReactNode
+}) {
+  const { ref, handleRef, isDragSource } = useSortable({ id, index, disabled })
+  return (
+    <div
+      ref={ref}
+      className={cn('group relative', isDragSource && 'z-10 opacity-60')}
+    >
+      <button
+        ref={handleRef}
+        type="button"
+        disabled={disabled}
+        aria-label="Drag to reorder room"
+        title="Drag to reorder"
+        className="absolute left-0 top-1/2 z-10 flex size-5 -translate-y-1/2 cursor-grab touch-none items-center justify-center rounded text-text-muted opacity-0 transition-opacity hover:bg-surface hover:text-text focus-visible:opacity-100 disabled:cursor-default disabled:opacity-0 group-hover:opacity-100"
+        data-testid={`room-drag-handle-${id}`}
+      >
+        <DotsSixVerticalIcon className="size-3.5" aria-hidden="true" />
+      </button>
+      {children}
+    </div>
   )
 }
 
@@ -453,7 +489,17 @@ export function RoomsRail() {
               </button>
             </div>
           ) : (
-            filteredRooms.map((room) => {
+            <DragDropProvider
+              onDragEnd={(event) => {
+                if (event.canceled) return
+                const { source } = event.operation
+                if (!isSortable(source)) return
+                if (source.initialIndex !== source.index) {
+                  store.moveRoom(String(source.id), source.index)
+                }
+              }}
+            >
+            {filteredRooms.map((room, filteredIndex) => {
               const active = pathname === `/room/${room.id}`
               const messages = store.messagesByRoom[room.id]
               const lastMessage = messages?.[messages.length - 1]
@@ -462,7 +508,12 @@ export function RoomsRail() {
                 : room.description
               const roomIndex = store.rooms.findIndex((item) => item.id === room.id)
               return (
-                <div key={room.id} className="group relative">
+                <SortableRoom
+                  key={room.id}
+                  id={room.id}
+                  index={filteredIndex}
+                  disabled={query.trim().length > 0}
+                >
                   <Link
                     to="/room/$roomId"
                     params={{ roomId: room.id }}
@@ -472,7 +523,7 @@ export function RoomsRail() {
                     }}
                     aria-current={active ? 'page' : undefined}
                     className={cn(
-                      'flex items-start gap-2.5 rounded-lg py-2 pl-2 pr-8 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+                      'flex items-start gap-2.5 rounded-lg py-2 pl-6 pr-8 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
                       active
                         ? 'bg-accent-soft text-link'
                         : 'text-text hover:bg-row-hover',
@@ -621,9 +672,10 @@ export function RoomsRail() {
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
-                </div>
+                </SortableRoom>
               )
-            })
+            })}
+            </DragDropProvider>
           )}
         </div>
 
