@@ -1380,10 +1380,7 @@ async fn set_aside_identity<IO: SwitchIo>(
     let Some(current) = io.current().await else {
         return Ok(None);
     };
-    let Some(current_identity) = current
-        .signing_key()
-        .map(|key| key.verifying_key())
-    else {
+    let Some(current_identity) = current.signing_key().map(|key| key.verifying_key()) else {
         return Ok(None);
     };
     if current_identity == replacing_with {
@@ -1498,9 +1495,8 @@ pub(crate) async fn keep_identity_before_import(
         return Ok(None);
     };
     with_state(|s| {
-        s.kept.retain(|(o, room)| {
-            *o != owner || room.self_verifying_key() != Some(identity)
-        });
+        s.kept
+            .retain(|(o, room)| *o != owner || room.self_verifying_key() != Some(identity));
         s.kept.push((owner, copy));
     });
     // The user chose the imported identity: the old one belongs in the
@@ -1523,9 +1519,8 @@ pub(crate) async fn restore_kept_dms_for(owner: VerifyingKey) {
 #[cfg(all(target_arch = "wasm32", feature = "example-data", feature = "no-sync"))]
 pub(crate) fn install_test_kept_identity(owner: VerifyingKey, room: RoomData) {
     with_state(|s| {
-        s.kept.retain(|(o, r)| {
-            *o != owner || r.self_verifying_key() != room.self_verifying_key()
-        });
+        s.kept
+            .retain(|(o, r)| *o != owner || r.self_verifying_key() != room.self_verifying_key());
         s.kept.push((owner, room));
     });
 }

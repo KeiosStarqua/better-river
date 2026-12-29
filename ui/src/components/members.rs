@@ -3568,7 +3568,10 @@ fn finish_identity_import(
             );
             if restore_dms {
                 crate::util::safe_spawn_local(async move {
-                    crate::components::app::freenet_api::archived_recovery::restore_kept_dms_for(owner_key).await;
+                    crate::components::app::freenet_api::archived_recovery::restore_kept_dms_for(
+                        owner_key,
+                    )
+                    .await;
                 });
             }
         },

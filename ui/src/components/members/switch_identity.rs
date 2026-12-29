@@ -230,7 +230,9 @@ pub(crate) fn SwitchIdentityModal(is_active: Signal<bool>) -> Element {
             // identity since this page loaded. On failure the old list stays.
             let rows = load_alternate_identities(owner).await;
             let still_open = is_active.try_peek().is_ok_and(|open| *open);
-            let still_here = CURRENT_ROOM.try_peek().is_ok_and(|room| room.owner_key == Some(owner));
+            let still_here = CURRENT_ROOM
+                .try_peek()
+                .is_ok_and(|room| room.owner_key == Some(owner));
             if generation.get() != mine || !still_open || !still_here {
                 return;
             }
@@ -543,18 +545,18 @@ mod tests {
         let mut keyless = room_with(&owner, 4, Some("No key"));
         keyless.self_sk = None;
 
-        let rows = build_identity_rows(
-            &current,
-            &[zed.clone(), alice.clone(), zed, keyless],
-            None,
-        );
+        let rows = build_identity_rows(&current, &[zed.clone(), alice.clone(), zed, keyless], None);
         let listed: Vec<_> = rows
             .iter()
             .map(|row| (row.name.as_str(), row.is_current, row.is_member))
             .collect();
         assert_eq!(
             listed,
-            [("Owner", true, true), ("Alice", false, false), ("Zed", false, false)]
+            [
+                ("Owner", true, true),
+                ("Alice", false, false),
+                ("Zed", false, false)
+            ]
         );
         // The identity in use is never offered as a switch target as well.
         assert_eq!(
@@ -569,7 +571,10 @@ mod tests {
         let owner = SigningKey::from_bytes(&[1; 32]);
         let current = room_with(&owner, 1, None);
         let row = &build_identity_rows(&current, &[], None)[0];
-        assert_eq!(row.name, format!("Member {}", short_member_id(&owner.verifying_key())));
+        assert_eq!(
+            row.name,
+            format!("Member {}", short_member_id(&owner.verifying_key()))
+        );
         assert_eq!(row.member_id.len(), 8);
         assert!(!row.initials.is_empty());
     }
