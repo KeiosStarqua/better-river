@@ -4,8 +4,11 @@ dist
 dist-ssr
 *.local
 .env
+.env.*
+!.env.example
 .nitro
 .tanstack
+.turbo
 .wrangler
 .cloudflare
 .dev.vars*
@@ -13,3 +16,4 @@ dist-ssr
 .vinxi
 __unconfig*
 todos.json
+coverage

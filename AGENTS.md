@@ -267,7 +267,7 @@ Use [Phosphor Icons](https://github.com/phosphor-icons/homepage#phosphor-icons) 
 - `contracts/AGENTS.md` — Freenet WASM contracts under `contracts/` (`room-contract`, `web-container-contract`).
 - `delegates/AGENTS.md` — `chat-delegate`: per-node key/value store, signing service, private-room secret rotation.
 - `ui/AGENTS.md` — Dioxus WASM web UI (`river-ui`) and Playwright tests.
-- `better-ui/AGENTS.md` — TanStack Start (React/Vite) web app scaffold in `better-ui/`.
+- `better-ui/AGENTS.md` — Turborepo + pnpm workspace for the TanStack Start rewrite (`apps/web` + `packages/ui`).
 - `cli/AGENTS.md` — `riverctl` command-line client.
 - `apps/AGENTS.md` — native apps workspace (`river-app`, `desktop`), separate Cargo workspace and lockfile.
 - `scripts/AGENTS.md` — publishing, migration and CI guard scripts plus their shell tests.
