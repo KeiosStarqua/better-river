@@ -44,14 +44,18 @@ function DiscoverPage() {
     [query],
   )
 
+  const connectionStatus = store.connectionStatus
   useEffect(() => {
+    // The bridge drops Discover GETs sent before its WebSocket is open; without
+    // this guard a direct load or reload waits the module's 20s request timeout.
+    if (connectionStatus !== 'connected') return
     openDiscover().catch(() => {
       // Connection errors surface through the store's connection status.
     })
     return () => {
       closeDiscover().catch(() => {})
     }
-  }, [])
+  }, [connectionStatus])
 
   const categories = useMemo(() => {
     const unique = new Set<string>()
