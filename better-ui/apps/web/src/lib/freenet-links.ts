@@ -237,6 +237,15 @@ function roomLinkKey(suffix: string): string | null {
   return isValidContractId(key) ? key : null
 }
 
+// `did:<method>:<id>` ids are 32-byte base58 keys too, but a DID in a path is
+// an identity, not a second Freenet contract named by the label.
+function maskDidIds(text: string): string {
+  return text.replace(
+    /\bdid:[a-z0-9]+:[1-9A-HJ-NP-Za-km-z]+/gi,
+    (match) => ' '.repeat(match.length),
+  )
+}
+
 function suffixNamesAContract(suffix: string): boolean {
   let seen = ''
   let i = 0
@@ -250,7 +259,7 @@ function suffixNamesAContract(suffix: string): boolean {
       i += 1
     }
   }
-  return seen
+  return maskDidIds(seen)
     .split(/[^1-9A-HJ-NP-Za-km-z]+/)
     .some((run) => isValidContractId(run))
 }
@@ -453,7 +462,7 @@ function afterFreenetMarker(text: string, start: number): boolean {
 }
 
 function labelRuns(inner: string): Array<[string, boolean]> {
-  const text = labelSeenText(inner)
+  const text = maskDidIds(labelSeenText(inner))
   const runs: Array<[string, boolean]> = []
   const inRun = (c: string) =>
     c === JOINED || /^[A-Za-z0-9]$/.test(c)

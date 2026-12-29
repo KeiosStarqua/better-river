@@ -186,6 +186,36 @@ test('gateway URL is rewritten and beautified behind a gateway', () => {
   assert.equal(dev?.label, `freenet:${SAMPLE_ID.slice(0, 8)}`)
 })
 
+test('gateway URL whose path carries a DID is beautified and keeps its link', () => {
+  const did = 'did:craftec:7kqYgwompGP2j5Q6n8TYDyY3ymYq2GaxbG86rHkv4nBz'
+  const url = `http://localhost:7509/v1/contract/web/${SAMPLE_ID}/#/board/u/${did}/p/${did}/t0my8tfpp30631c367`
+  const resolved = resolveAnchor({
+    href: url,
+    labelText: url,
+    hasLabelMarkup: false,
+    behindGateway: true,
+  })
+  assert.equal(
+    resolved?.href,
+    `/v1/contract/web/${SAMPLE_ID}/#/board/u/${did}/p/${did}/t0my8tfpp30631c367`,
+  )
+  assert.equal(
+    resolved?.label,
+    `freenet:${SAMPLE_ID.slice(0, 8)}/#/board/u/${did}/p/${did}/t0my8tfpp30631c367`,
+  )
+  const label = resolved?.label
+  assert.ok(
+    resolveAnchor({
+      href: url,
+      labelText: label,
+      hasLabelMarkup: false,
+      behindGateway: true,
+    }),
+    label,
+  )
+  assert.equal(labelContradictsDestination(label, undefined, SAMPLE_ID), false)
+})
+
 test('labels naming a different contract are unlinked', () => {
   const hidden = `http://x.example/v1/contract/web/${SAMPLE_ID}/`
   for (const label of [
