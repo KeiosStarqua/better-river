@@ -8,7 +8,7 @@ import { expectSettledAtBottom } from "./history-geometry";
 // the next room but takes no space, so the phone's hamburger bar starts at the
 // panel's top and the no-room content fills the rest.
 
-const WELCOME = "Welcome to River";
+const WELCOME = "Welcome to Better River";
 // Fractional layout only; the defect is a band of hundreds of px.
 const EDGE_PX = 1;
 

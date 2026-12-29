@@ -317,7 +317,7 @@ test.describe("Joining a room", () => {
   test("the Welcome screen shows and announces a join while connected", { tag: "@chromium-only" }, async ({ page }) => {
     await page.goto("/");
     await waitForApp(page);
-    await expect(page.getByRole("heading", { name: "Welcome to River" })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("heading", { name: "Welcome to Better River" })).toBeVisible({ timeout: 10_000 });
     await expect(welcomeDots(page)).toHaveAttribute("data-owner", "true");
     await expect(welcomeDots(page)).toHaveAttribute("data-active", "false");
 
@@ -353,7 +353,7 @@ test.describe("Joining a room", () => {
   test("the Welcome slot's dots appear after the delay, from nothing", async ({ page }) => {
     await page.goto("/");
     await waitForApp(page);
-    await expect(page.getByRole("heading", { name: "Welcome to River" })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("heading", { name: "Welcome to Better River" })).toBeVisible({ timeout: 10_000 });
     await connect(page);
     await settle(page);
     await recordPaintAt(page, "welcome", "shown");
@@ -369,7 +369,7 @@ test.describe("Joining a room", () => {
   test("a room dock mounting during a join waits before it paints", async ({ page }) => {
     await page.goto("/");
     await waitForApp(page);
-    await expect(page.getByRole("heading", { name: "Welcome to River" })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("heading", { name: "Welcome to Better River" })).toBeVisible({ timeout: 10_000 });
     await connect(page);
     await callRiverTest(page, "setPendingJoin", true);
     await expectShowing(welcomeDots(page), "premise: the join shows on the Welcome screen");
@@ -624,7 +624,7 @@ test.describe("Ownership", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");
     await waitForApp(page);
-    await expect(page.getByRole("heading", { name: "Welcome to River" })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("heading", { name: "Welcome to Better River" })).toBeVisible({ timeout: 10_000 });
     expect(await narrowLayout(page), "premise: the rail sits beside the Welcome screen").toBe(false);
     await connect(page);
     await callRiverTest(page, "setPendingJoin", true);

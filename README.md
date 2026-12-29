@@ -1,3 +1,7 @@
+# Better River
+
+A UI fork of [River](https://github.com/freenet/river) with the same backend: the committed room contract and chat delegate WASMs are unchanged, so it uses the same rooms on Freenet. Published as its own static Freenet website (contract `HY5wV8vCmrUbdsDSyyfoUA3P3eiGLi1Wwo2hVVETzQUF`).
+
 # River: group chat with no backend
 
 River is a group chat app whose backend is a global peer-to-peer network instead of cloud servers.

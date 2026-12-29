@@ -14,9 +14,9 @@ fn status_line(status: LookStatus) -> Option<&'static str> {
         LookStatus::Idle => None,
         LookStatus::Looking => Some("Looking for rooms from older versions…"),
         LookStatus::Found => {
-            Some("An older version of River left data on this node. Any rooms in it are added to your list.")
+            Some("An older version of Better River left data on this node. Any rooms in it are added to your list.")
         }
-        LookStatus::Nothing => Some("No older version of River has data on this node."),
+        LookStatus::Nothing => Some("No older version of Better River has data on this node."),
         LookStatus::Failed => Some("The look did not finish. Try again in a moment."),
     }
 }
@@ -87,7 +87,7 @@ fn OlderIdentityOffer(offer: Offer) -> Element {
             class: "rounded-lg border border-border p-2.5 space-y-2 text-xs text-text",
             p { "{line}" }
             p { class: "text-text-muted",
-                "If you switch, River keeps your current identity, with the direct messages you sent under it. To switch back, look for rooms from older versions again. Close River in other tabs, and the River desktop app, first."
+                "If you switch, Better River keeps your current identity, with the direct messages you sent under it. To switch back, look for rooms from older versions again. Close Better River in other tabs, and the River desktop app, first."
             }
             if let Some(error) = error.read().as_ref() {
                 p { role: "alert", class: "text-red-500", "{error}" }

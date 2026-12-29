@@ -41,3 +41,13 @@ for (const [what, open, backdrop] of [
     expect(backdropAt, "backdrop paints above the composer").toBeLessThan(composerAt);
   });
 }
+
+test("the Switch identity backdrop paints over the composer", async ({ page }) => {
+  await openRoomWithComposer(page);
+  await page.getByTestId("switch-identity-button").click();
+  await expect(page.getByTestId("switch-identity-backdrop")).toBeVisible();
+  const { backdropAt, composerAt } = await paintOrderAtComposer(page, "switch-identity-backdrop");
+  expect(backdropAt, "backdrop is under the sample point").toBeGreaterThanOrEqual(0);
+  expect(composerAt, "composer is under the sample point").toBeGreaterThanOrEqual(0);
+  expect(backdropAt, "backdrop paints above the composer").toBeLessThan(composerAt);
+});

@@ -22,7 +22,7 @@ async function expectAllRoomsBackupLink(dialog: Locator) {
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");
 }
 const NOT_A_TOKEN_TEXT =
-  "This is not a River identity token. A token starts with the line -----BEGIN RIVER IDENTITY-----.";
+  "This is not a Better River identity token. A token starts with the line -----BEGIN RIVER IDENTITY-----.";
 
 // The example build has no network: the "open" fixture room admits at once,
 // and joining makes the visitor a provisional member of it.

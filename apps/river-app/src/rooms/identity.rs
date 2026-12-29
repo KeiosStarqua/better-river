@@ -110,7 +110,7 @@ pub const EMPTY_IDENTITY_TOKEN: &str = "There is nothing between the BEGIN and E
 
 /// What import says about pasted text that is not an identity token, instead
 /// of the decoder's Base58 error.
-pub const NOT_AN_IDENTITY_TOKEN: &str = "This is not a River identity token. \
+pub const NOT_AN_IDENTITY_TOKEN: &str = "This is not a Better River identity token. \
      A token starts with the line -----BEGIN RIVER IDENTITY-----.";
 
 /// The base58 alphabet the token is encoded with (bs58's default, the Bitcoin

@@ -248,7 +248,7 @@ fn InviteMemberBody(is_active: Signal<bool>, room: Memo<Option<RoomData>>) -> El
                         span { class: "font-medium", "Best way to invite someone: send the invitation in a DM. " }
                         "Ask whether they'd like to join first. Then, in any room you already share with them, click their name in the member list, choose "
                         span { class: "font-medium", "Share invite" }
-                        ", and pick this room. River drops an invitation card into your DM thread that they accept in one click — nothing to copy, paste, or leak."
+                        ", and pick this room. Better River drops an invitation card into your DM thread that they accept in one click — nothing to copy, paste, or leak."
                     }
                 }
 
@@ -416,7 +416,7 @@ fn InvitationContent(
                 "Portable invite code:"
             }
             p { class: "text-[13px] text-text-muted mb-1",
-                "Works on any host or peer. The recipient pastes this into River's \u{201c}Enter Invite Code\u{201d} box."
+                "Works on any host or peer. The recipient pastes this into Better River's \u{201c}Enter Invite Code\u{201d} box."
             }
             div { class: "flex gap-2",
                 input {

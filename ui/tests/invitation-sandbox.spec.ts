@@ -187,7 +187,7 @@ test.describe("Invitation flow under gateway-style sandboxed iframe (#217)", () 
     //    time to (incorrectly, pre-fix) surface the modal — if it were going
     //    to re-prompt, it would by the time the welcome screen has rendered.
     await expect(
-      frame2.getByText("Welcome to River")
+      frame2.getByText("Welcome to Better River")
     ).toBeVisible({ timeout: 15_000 });
     await expect(modalHeading(frame2)).toHaveCount(0);
 

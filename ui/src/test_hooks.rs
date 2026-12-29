@@ -1709,6 +1709,83 @@ pub fn install_test_hooks() {
         .into_js_value(),
     );
 
+    // A saved alternate identity for the current room, as Switch identity lists
+    // one that was replaced or imported earlier. When the local user owns the
+    // room it is added as a real member, so the row is a usable identity.
+    set_hook(
+        "seedAlternateIdentity",
+        Closure::<dyn FnMut(String)>::new(move |name: String| {
+            crate::util::defer(move || {
+                let Some(owner) = CURRENT_ROOM.peek().owner_key else {
+                    return;
+                };
+                let mut alt = {
+                    let rooms = ROOMS.peek();
+                    let Some(room) = rooms.map.get(&owner) else {
+                        return;
+                    };
+                    crate::components::members::identity_copy(room)
+                };
+                let sk = SigningKey::from_bytes(&[0x7d; 32]);
+                let vk = sk.verifying_key();
+                alt.self_sk = Some(sk.clone());
+                alt.self_vk = Some(vk);
+                alt.self_nickname = Some(name.clone());
+                alt.self_authorized_member = None;
+                alt.invite_chain.clear();
+                alt.self_member_info = None;
+                alt.own_purges = Default::default();
+
+                let owner_sk = ROOMS
+                    .peek()
+                    .map
+                    .get(&owner)
+                    .and_then(|room| room.signing_key().cloned())
+                    .filter(|key| key.verifying_key() == owner);
+                if let Some(owner_sk) = owner_sk {
+                    let owner_id = MemberId::from(&owner);
+                    let authorized = AuthorizedMember::new(
+                        Member {
+                            owner_member_id: owner_id,
+                            invited_by: owner_id,
+                            member_vk: vk,
+                        },
+                        &owner_sk,
+                    );
+                    let info = AuthorizedMemberInfo::new_with_member_key(
+                        MemberInfo {
+                            member_id: MemberId::from(&vk),
+                            version: 0,
+                            preferred_nickname: SealedBytes::public(name.into_bytes()),
+                            deputies: Vec::new(),
+                            kem_public_key: None,
+                        },
+                        &sk,
+                    );
+                    alt.self_authorized_member = Some(authorized.clone());
+                    ROOMS.with_mut(|rooms| {
+                        if let Some(room) = rooms.map.get_mut(&owner) {
+                            if !room
+                                .room_state
+                                .members
+                                .members
+                                .iter()
+                                .any(|m| m.member.member_vk == vk)
+                            {
+                                room.room_state.members.members.push(authorized);
+                                room.room_state.member_info.member_info.push(info);
+                            }
+                        }
+                    });
+                }
+                crate::components::app::freenet_api::archived_recovery::install_test_kept_identity(
+                    owner, alt,
+                );
+            });
+        })
+        .into_js_value(),
+    );
+
     // Make the current room (owned by this identity) private, holding the
     // secrets for versions 0 to `version`, `version` current.
     set_hook(

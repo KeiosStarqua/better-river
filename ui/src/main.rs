@@ -111,7 +111,7 @@ fn main() {
                             )
                             .ok();
                         let html = format!(
-                            "<h2 style='color:#ff6b6b;margin-top:0'>River crashed</h2>\
+                            "<h2 style='color:#ff6b6b;margin-top:0'>Better River crashed</h2>\
                              <p style='color:#ccc'>Please report this error:</p>\
                              <pre style='color:#fff;background:#333;padding:12px;\
                              border-radius:4px;overflow:auto;max-height:60vh'>{}</pre>\

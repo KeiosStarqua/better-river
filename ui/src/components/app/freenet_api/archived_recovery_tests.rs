@@ -770,6 +770,84 @@ fn a_switch_that_was_not_saved_says_so() {
     assert_eq!(io.kept(1), Some(vk(1)));
 }
 
+/// The switcher lists this room's other identities, once each, and only ones
+/// that can actually sign (a copy without a private key cannot be switched to).
+#[test]
+fn alternates_are_this_rooms_keyed_identities_once_each() {
+    let mut keyless = room_as(9);
+    keyless.self_sk = None;
+    let alternates = alternate_identities_in(
+        [
+            (vk(OWNER), room_as(2)),
+            (vk(OWNER), room_as(2)),
+            (vk(OWNER), keyless),
+            (vk(5), room_as(3)),
+            (vk(OWNER), room_as(4)),
+        ],
+        vk(OWNER),
+    );
+    let ids: Vec<_> = alternates
+        .iter()
+        .map(|room| room.self_verifying_key().unwrap())
+        .collect();
+    assert_eq!(ids, vec![vk(2), vk(4)]);
+}
+
+/// Importing another identity sets the current one aside with its sent DMs
+/// first, so the switcher can bring both back; the room itself is not touched.
+#[test]
+fn import_keeps_the_identity_it_replaces_and_its_messages() {
+    let io = FakeSwitch::new(1, "from old");
+    let (identity, copy) = block_on(set_aside_identity(&io, vk(OWNER), vk(2)))
+        .unwrap()
+        .unwrap();
+    assert_eq!(identity, vk(1));
+    assert_eq!(copy.self_verifying_key(), Some(vk(1)));
+    assert_eq!(io.identity(), vk(1), "the room still uses its identity");
+    assert_eq!(io.kept(1), Some(vk(1)));
+    assert_eq!(
+        *io.log.borrow(),
+        ["read dms", "get", "keep dms", "keep identity"]
+    );
+    // After the log check: this reads the stored store, which logs a `get`.
+    assert_eq!(io.kept_texts(1), ["from old"]);
+}
+
+#[test]
+fn import_sets_nothing_aside_for_the_same_or_a_keyless_identity() {
+    let io = FakeSwitch::new(1, "from old");
+    assert!(block_on(set_aside_identity(&io, vk(OWNER), vk(1)))
+        .unwrap()
+        .is_none());
+    assert!(io.log.borrow().is_empty());
+
+    let io = FakeSwitch::new(1, "from old");
+    io.room.borrow_mut().self_sk = None;
+    assert!(block_on(set_aside_identity(&io, vk(OWNER), vk(2)))
+        .unwrap()
+        .is_none());
+    assert!(io.log.borrow().is_empty());
+}
+
+/// If the current identity could not be stored before an import, the import
+/// must refuse rather than replace a key it could not keep.
+#[test]
+fn a_failed_set_aside_for_import_keeps_the_current_identity_untouched() {
+    for fails in ["read dms", "get", "keep dms", "keep identity"] {
+        let io = FakeSwitch {
+            fails,
+            ..FakeSwitch::new(1, "from old")
+        };
+        assert!(
+            block_on(set_aside_identity(&io, vk(OWNER), vk(2))).is_err(),
+            "{fails}"
+        );
+        assert_eq!(io.identity(), vk(1), "{fails}");
+        assert_eq!(io.kept(1), None, "{fails}");
+        assert_eq!(io.log.borrow().last(), Some(&fails), "{fails}");
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The hooks
 // ---------------------------------------------------------------------------

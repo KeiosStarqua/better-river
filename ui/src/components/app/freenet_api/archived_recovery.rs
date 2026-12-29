@@ -894,6 +894,42 @@ fn candidates() -> Vec<(VerifyingKey, RoomData)> {
     out
 }
 
+/// The switchable identities for `owner` among `candidates`: only that room,
+/// only copies with a private key, one per identity. The first copy wins
+/// (kept ones come first). Pure, so the list rule is unit-tested.
+fn alternate_identities_in(
+    candidates: impl IntoIterator<Item = (VerifyingKey, RoomData)>,
+    owner: VerifyingKey,
+) -> Vec<RoomData> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for (room_owner, mut room) in candidates {
+        if room_owner != owner {
+            continue;
+        }
+        let Some(identity) = room.self_verifying_key() else {
+            continue;
+        };
+        if room.signing_key().is_none() || !seen.insert(identity.to_bytes()) {
+            continue;
+        }
+        // A compacted copy carries no decrypted secrets; a private room's name
+        // needs them. Decrypt from this copy's own key and sealed blobs.
+        room.repopulate_secrets_from_state();
+        out.push(room);
+    }
+    out
+}
+
+/// The alternate identities known for `owner` (kept copies and archived
+/// offers), ready to switch to. May include the identity in use when a kept
+/// copy of it exists; callers compare against the current identity.
+/// Call [`load_alternate_identities`] first to include kept copies not yet read
+/// from the node this session.
+pub(crate) fn alternate_identities(owner: VerifyingKey) -> Vec<RoomData> {
+    alternate_identities_in(candidates(), owner)
+}
+
 /// Recompute [`OFFERS`] from what the merges noted. Call inside a `defer`,
 /// after a merge.
 pub(crate) fn refresh_offers() {
@@ -953,7 +989,7 @@ fn refresh_after_decision() {
 }
 
 /// The name the user goes by in `room`, for display, if this copy still knows it.
-fn own_name(room: &RoomData) -> Option<String> {
+pub(crate) fn own_name(room: &RoomData) -> Option<String> {
     if let Some(name) = room.self_nickname.as_ref().filter(|n| !n.trim().is_empty()) {
         return Some(crate::util::display_name::sanitize_display_name(name));
     }
@@ -1047,6 +1083,14 @@ async fn load_kept_identities() {
     with_state(|s| s.kept = kept);
 }
 
+/// Re-read the kept identities from the node, then return the alternates for
+/// `owner`. `load_kept_identities` keeps the previous list when the node does
+/// not answer, so an offline node never hides identities already known.
+pub(crate) async fn load_alternate_identities(owner: VerifyingKey) -> Vec<RoomData> {
+    load_kept_identities().await;
+    alternate_identities(owner)
+}
+
 /// What a switch reads from and does to its environment ([`LiveSwitch`];
 /// scripted in the tests).
 pub(crate) trait SwitchIo {
@@ -1094,9 +1138,9 @@ pub(crate) async fn switch_with<IO: SwitchIo>(
         .ok_or("That room is no longer in your list.")?;
     let current_identity = current
         .self_verifying_key()
-        .ok_or("River can't tell which identity you use in that room.")?;
+        .ok_or("Better River can't tell which identity you use in that room.")?;
     let not_saved = |e: String| {
-        format!("You are switched, but River could not store that yet ({e}). Keep River open.")
+        format!("You are switched, but Better River could not store that yet ({e}). Keep Better River open.")
     };
     if identity == current_identity {
         // Perhaps not saved the first time. Nothing else to do.
@@ -1163,6 +1207,43 @@ fn missing_dms(live: &OutboundDmStore, kept: OutboundDmStore) -> OutboundDmStore
             .collect(),
         hidden_threads: vec![],
     }
+}
+
+/// Store the identity `io`'s room uses now, with the direct messages sent
+/// under it, so a later switch back restores both. Does nothing when the room
+/// has no signing key or already uses `replacing_with`. Returns the identity
+/// set aside and its compacted copy.
+async fn set_aside_identity<IO: SwitchIo>(
+    io: &IO,
+    owner: VerifyingKey,
+    replacing_with: VerifyingKey,
+) -> Result<Option<(VerifyingKey, RoomData)>, String> {
+    let Some(current) = io.current().await else {
+        return Ok(None);
+    };
+    let Some(current_identity) = current
+        .signing_key()
+        .map(|key| key.verifying_key())
+    else {
+        return Ok(None);
+    };
+    if current_identity == replacing_with {
+        return Ok(None);
+    }
+    let sent = io.sent_dms().await?;
+    // Read before the switch overwrites: a switch back cut short can leave
+    // kept texts that were never shown again.
+    let still_kept = kept_dms(io, &owner, &current_identity).await?;
+    let mut to_keep = sent;
+    let missing = missing_dms(&to_keep, still_kept);
+    to_keep.entries.extend(missing.entries);
+    let replaced = crate::components::members::identity_copy(&current);
+    let slot = cbor(&RoomSlot::Present(Box::new(replaced.clone())))?;
+    io.put(kept_dms_key(&owner, &current_identity), cbor(&to_keep)?)
+        .await?;
+    io.put(kept_identity_key(&owner, &current_identity), slot)
+        .await?;
+    Ok(Some((current_identity, replaced)))
 }
 
 /// Show again the sent messages kept under the identity a room uses NOW: a
@@ -1243,6 +1324,53 @@ impl SwitchIo for LiveSwitch {
     }
 }
 
+/// Before an import replaces the identity in `owner` with `new_identity`, set
+/// the current one aside with its sent direct messages, so the user can switch
+/// back to it. `Ok(None)` when the room is new, has no signing key, or already
+/// uses `new_identity`. `Err` means the current identity could not be kept:
+/// the import must not go ahead, or it would lose that identity.
+pub(crate) async fn keep_identity_before_import(
+    owner: VerifyingKey,
+    new_identity: VerifyingKey,
+) -> Result<Option<VerifyingKey>, String> {
+    let Some((identity, copy)) =
+        set_aside_identity(&LiveSwitch(owner), owner, new_identity).await?
+    else {
+        return Ok(None);
+    };
+    with_state(|s| {
+        s.kept.retain(|(o, room)| {
+            *o != owner || room.self_verifying_key() != Some(identity)
+        });
+        s.kept.push((owner, copy));
+    });
+    // The user chose the imported identity: the old one belongs in the
+    // switcher, not in the unprompted archived-identity offer.
+    set_record(|r| add_declined(r, &identity));
+    Ok(Some(identity))
+}
+
+/// Show the sent direct messages kept under the room's current identity again,
+/// after an import switched to an identity that was used before.
+pub(crate) async fn restore_kept_dms_for(owner: VerifyingKey) {
+    if !claim_switch() {
+        return;
+    }
+    restore_stranded(&LiveSwitch(owner), owner).await;
+    SWITCHING.store(false, Ordering::Relaxed);
+}
+
+/// Let example-build browser tests seed one saved alternate identity.
+#[cfg(all(target_arch = "wasm32", feature = "example-data", feature = "no-sync"))]
+pub(crate) fn install_test_kept_identity(owner: VerifyingKey, room: RoomData) {
+    with_state(|s| {
+        s.kept.retain(|(o, r)| {
+            *o != owner || r.self_verifying_key() != room.self_verifying_key()
+        });
+        s.kept.push((owner, room));
+    });
+}
+
 static SWITCHING: AtomicBool = AtomicBool::new(false);
 
 /// Claim the one switch that may run at a time (a second press of the button
@@ -1266,7 +1394,7 @@ async fn switch_live(owner: VerifyingKey, identity: VerifyingKey) -> Result<(), 
         .into_iter()
         .find(|(o, room)| *o == owner && room.self_verifying_key() == Some(identity))
         .map(|(_, room)| crate::components::members::identity_copy(&room))
-        .ok_or("River no longer has that identity to hand. Look for older rooms again.")?;
+        .ok_or("Better River no longer has that identity to hand. Look for older rooms again.")?;
     let was_kept = with_state(|s| {
         s.kept
             .iter()

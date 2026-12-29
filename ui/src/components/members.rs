@@ -48,7 +48,9 @@ pub(crate) mod invitation_builder;
 pub mod invite_member_modal;
 pub mod member_info_modal;
 mod newcomer_prompt;
+mod switch_identity;
 use self::invite_member_modal::InviteMemberModal;
+use self::switch_identity::SwitchIdentityModal;
 
 /// Pill-shaped indicator showing the live WebSocket connection state to
 /// the local Freenet node. Rendered in `RoomList`'s bottom section so it
@@ -1682,6 +1684,7 @@ pub fn MemberList() -> Element {
     let local_modals = use_context::<crate::components::user_wait_dots::LocalModals>();
     let mut invite_modal_active = local_modals.invite_member;
     let mut export_modal_active = local_modals.export_identity;
+    let mut switch_modal_active = local_modals.switch_identity;
     // Hidden until the Members heading is clicked, so a quiet room
     // does not spend a row on a box nobody is using (freenet/river#493).
     let mut member_search_open = use_signal(|| false);
@@ -1946,9 +1949,9 @@ pub fn MemberList() -> Element {
     let no_match =
         members_loaded && members.is_empty() && newcomer_list.is_empty() && !needle.is_empty();
 
-    // If `MemberList` unmounts (e.g. `viewing_room` flips true) while either
-    // `App`-scoped modal flag is open, clear both so `user_wait_dots` does not
-    // stay suppressed with no modal on screen.
+    // If `MemberList` unmounts (e.g. `viewing_room` flips true) while any of
+    // these App-scoped modal flags is open, clear them so `user_wait_dots` does
+    // not stay suppressed with no modal on screen.
     use_drop(move || {
         crate::util::defer(move || {
             if invite_modal_active.try_peek().is_ok_and(|v| *v) {
@@ -1961,6 +1964,11 @@ pub fn MemberList() -> Element {
                     *v = false;
                 }
             }
+            if switch_modal_active.try_peek().is_ok_and(|v| *v) {
+                if let Ok(mut v) = switch_modal_active.try_write() {
+                    *v = false;
+                }
+            }
         });
     });
 
@@ -1969,12 +1977,16 @@ pub fn MemberList() -> Element {
     if !has_room {
         if invite_modal_active.try_peek().is_ok_and(|v| *v)
             || export_modal_active.try_peek().is_ok_and(|v| *v)
+            || switch_modal_active.try_peek().is_ok_and(|v| *v)
         {
             crate::util::defer(move || {
                 if let Ok(mut v) = invite_modal_active.try_write() {
                     *v = false;
                 }
                 if let Ok(mut v) = export_modal_active.try_write() {
+                    *v = false;
+                }
+                if let Ok(mut v) = switch_modal_active.try_write() {
                     *v = false;
                 }
             });
@@ -2295,6 +2307,21 @@ pub fn MemberList() -> Element {
                 // cross-room DM discovery are both surfaced there.
                 // Quiet and secondary, below the invite.
                 button {
+                    "data-testid": "switch-identity-button",
+                    title: "Choose which of your identities to use in this room. Your current identity is kept so you can switch back.",
+                    class: "w-full flex items-center justify-center gap-1.5 px-2 py-1 text-text-muted hover:text-text text-xs font-medium rounded-lg transition-colors",
+                    // Deferred: wait-dot hosts read this shared LocalModals signal too.
+                    onclick: move |_| {
+                        crate::util::defer(move || {
+                            if let Ok(mut v) = switch_modal_active.try_write() {
+                                *v = true;
+                            }
+                        })
+                    },
+                    {line_icon(PEOPLE_ICON_PATH, 13)}
+                    span { "Switch identity" }
+                }
+                button {
                     "data-testid": "export-id-button",
                     title: BACKUP_IDENTITY_TOOLTIP,
                     class: "w-full flex items-center justify-center gap-1.5 px-2 py-1 text-text-muted hover:text-text text-xs font-medium rounded-lg transition-colors",
@@ -2331,6 +2358,9 @@ pub fn MemberList() -> Element {
         ExportIdentityModal {
             is_active: export_modal_active
         }
+        SwitchIdentityModal {
+            is_active: switch_modal_active
+        }
     }
 }
 
@@ -2348,7 +2378,7 @@ pub(crate) const BACKUP_HINT_NEWCOMER: &str =
 
 /// What the dialog says above the token: what the backup is for, what happens
 /// without it, and that making it changes nothing.
-pub(crate) const BACKUP_EXPLAINER: &str = "This backup is for this room only. Copy the token and import it in another River client (UI or riverctl) to keep posting as the same member, on a new device or if your node's data is lost. Without it you would join again as a new member, and your earlier messages may show under your old identity, as a different member. Making a backup does not sign you out.";
+pub(crate) const BACKUP_EXPLAINER: &str = "This backup is for this room only. Copy the token and import it in another Better River client (UI or riverctl) to keep posting as the same member, on a new device or if your node's data is lost. Without it you would join again as a new member, and your earlier messages may show under your old identity, as a different member. Making a backup does not sign you out.";
 
 /// Below the token, or below the reason there is none: every room at once is a copy of the
 /// node's data folder, which needs no token (freenet/river#1247). The desktop app repeats these
@@ -2736,7 +2766,7 @@ pub const EMPTY_IDENTITY_TOKEN: &str = "There is nothing between the BEGIN and E
 
 /// What import says about pasted text that is not an identity token, instead
 /// of the decoder's Base58 error.
-pub const NOT_AN_IDENTITY_TOKEN: &str = "This is not a River identity token. \
+pub const NOT_AN_IDENTITY_TOKEN: &str = "This is not a Better River identity token. \
      A token starts with the line -----BEGIN RIVER IDENTITY-----.";
 
 /// The base58 alphabet the token is encoded with (bs58's default, the Bitcoin
@@ -3463,6 +3493,40 @@ fn complete_identity_import(
     close: impl Fn() + Copy + 'static,
 ) {
     let owner_key = export.room_owner;
+    let new_identity = export.signing_key.verifying_key();
+    // Before replacing an existing identity, set it aside with its sent direct
+    // messages so Switch identity can bring it back. If it cannot be stored,
+    // cancel the import rather than lose the identity the user has now.
+    crate::util::safe_spawn_local(async move {
+        let kept_current = match crate::components::app::freenet_api::archived_recovery::keep_identity_before_import(owner_key, new_identity).await {
+            Ok(kept) => kept.is_some(),
+            Err(e) => {
+                crate::util::defer(move || {
+                    error_msg.set(Some(format!(
+                        "Import cancelled: your current identity could not be saved first ({e}). Nothing was changed."
+                    )));
+                    success_msg.set(None);
+                });
+                return;
+            }
+        };
+        crate::util::defer(move || {
+            finish_identity_import(export, success_msg, error_msg, close, kept_current);
+        });
+    });
+}
+
+/// The commit step of [`complete_identity_import`], once any replaced identity
+/// has been stored. `restore_dms`: the imported identity was used before and
+/// may have sent direct messages kept for it.
+fn finish_identity_import(
+    export: IdentityExport,
+    mut success_msg: Signal<Option<String>>,
+    mut error_msg: Signal<Option<String>>,
+    close: impl Fn() + Copy + 'static,
+    restore_dms: bool,
+) {
+    let owner_key = export.room_owner;
     let new_sk = export.signing_key.clone();
     commit_identity(
         owner_key,
@@ -3491,11 +3555,22 @@ fn complete_identity_import(
                 }
             })
         },
-        move |_| {
+        move |applied| {
+            if !applied {
+                return;
+            }
             // Success flash. The in-place swap KEEPS `room_state`, so there is no
             // re-fetch to wait on: just confirm the import landed.
             success_msg.set(Some("Identity imported!".to_string()));
             error_msg.set(None);
+            crate::util::defer(
+                crate::components::app::freenet_api::archived_recovery::refresh_offers,
+            );
+            if restore_dms {
+                crate::util::safe_spawn_local(async move {
+                    crate::components::app::freenet_api::archived_recovery::restore_kept_dms_for(owner_key).await;
+                });
+            }
         },
     );
 
@@ -4072,7 +4147,7 @@ pub fn ImportIdentityModal(is_active: Signal<bool>) -> Element {
                     "Import Identity"
                 }
                 p { class: "text-[13px] text-text-muted mb-3",
-                    "Paste a River identity token exported from another client."
+                    "Paste a Better River identity token exported from another client."
                 }
                 textarea {
                     "aria-label": "Identity token",
@@ -4180,7 +4255,7 @@ pub fn ImportIdentityModal(is_active: Signal<bool>) -> Element {
                             div {
                                 "data-testid": "import-identity-migration-incomplete",
                                 class: "mt-3 text-sm text-warning-text",
-                                "Some rooms from an earlier version of River may not have finished moving over. Importing now could overwrite one of them. River keeps trying on each load; import anyway only if you know the room is not one of them."
+                                "Some rooms from an earlier version of Better River may not have finished moving over. Importing now could overwrite one of them. Better River keeps trying on each load; import anyway only if you know the room is not one of them."
                             }
                             div { class: "flex justify-end mt-2",
                                 button {
@@ -4201,7 +4276,7 @@ pub fn ImportIdentityModal(is_active: Signal<bool>) -> Element {
                             div {
                                 "data-testid": "import-identity-migration-unresolved",
                                 class: "mt-3 text-sm text-warning-text",
-                                "Rooms from an earlier version of River on this node haven't answered yet. Importing now could replace the identity one of them brings back. River keeps checking on each load; import anyway only if you know the room is not one of them."
+                                "Rooms from an earlier version of Better River on this node haven't answered yet. Importing now could replace the identity one of them brings back. Better River keeps checking on each load; import anyway only if you know the room is not one of them."
                             }
                             div { class: "flex justify-end mt-2",
                                 button {
@@ -10174,7 +10249,7 @@ mod tests {
 
         #[test]
         fn the_message_says_what_a_token_looks_like() {
-            assert!(NOT_AN_IDENTITY_TOKEN.contains("not a River identity token"));
+            assert!(NOT_AN_IDENTITY_TOKEN.contains("not a Better River identity token"));
             assert!(NOT_AN_IDENTITY_TOKEN.contains("-----BEGIN RIVER IDENTITY-----"));
             assert!(!NOT_AN_IDENTITY_TOKEN.contains("Base58"));
             assert!(!NOT_AN_IDENTITY_TOKEN.contains('\u{2014}'));

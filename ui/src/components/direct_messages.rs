@@ -260,7 +260,7 @@ static DM_LAST_SEEN_SEEDED: GlobalSignal<bool> = Global::new(|| false);
 /// What the UI says when a DM's recipient has published no post-quantum key
 /// ([`SendDmOutcome::RecipientNoPqKey`]).
 pub(crate) const RECIPIENT_NO_PQ_KEY_TEXT: &str =
-    "They can't receive direct messages yet: their River needs updating first.";
+    "They can't receive direct messages yet: their Better River needs updating first.";
 
 /// Result of [`send_structured_dm`] — surfaced to the caller so the
 /// picker / DM modal can either close + toast on success or render an

@@ -274,7 +274,7 @@ pub fn permission_notice(status: Option<NotificationStatus>) -> PermissionNotice
         Some(NotificationStatus::Granted) => ("Desktop notifications are enabled.", false),
         Some(NotificationStatus::Denied) => (
             "Your browser is blocking notifications for this site. Turn them back on in the \
-             browser's site settings — River can't ask again once they're blocked.",
+             browser's site settings — Better River can't ask again once they're blocked.",
             false,
         ),
         // Honest about the delay: `dismissed` also covers "inside the gateway's

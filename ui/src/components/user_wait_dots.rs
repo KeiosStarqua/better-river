@@ -92,6 +92,8 @@ pub(crate) struct LocalModals {
     pub damaged_invitation: Signal<Option<String>>,
     pub invite_member: Signal<bool>,
     pub export_identity: Signal<bool>,
+    /// The member panel's Switch identity dialog (`MemberList`).
+    pub switch_identity: Signal<bool>,
     /// The rooms rail's Enter invite code dialog (`RoomList`).
     pub join_with_code: Signal<bool>,
     /// The rooms rail's Import ID dialog (`RoomList`).
@@ -113,6 +115,7 @@ fn covering_now(delete_confirmation: bool, mobile_sheet: bool) -> Option<bool> {
                 || m.damaged_invitation.try_read().ok()?.is_some()
                 || *m.invite_member.try_read().ok()?
                 || *m.export_identity.try_read().ok()?
+                || *m.switch_identity.try_read().ok()?
                 || *m.join_with_code.try_read().ok()?
                 || *m.import_identity.try_read().ok()?
         }

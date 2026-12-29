@@ -4038,10 +4038,10 @@ pub fn Conversation() -> Element {
                                     img {
                                         class: "w-24 h-24 mb-6 opacity-50",
                                         src: asset!("/assets/river_logo.svg"),
-                                        alt: "River Logo"
+                                        alt: "Better River Logo"
                                     }
                                     h1 { class: "text-2xl font-semibold text-text mb-2",
-                                        "Welcome to River"
+                                        "Welcome to Better River"
                                     }
                                     p { class: "text-text-muted",
                                         "Create a new room, or get invited to an existing one."

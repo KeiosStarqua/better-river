@@ -186,7 +186,7 @@ test.describe("Connection status indicator on desktop (Bug #5)", () => {
     await page.goto("/");
     await waitForApp(page);
 
-    await expect(page.getByText("Welcome to River")).toBeVisible({
+    await expect(page.getByText("Welcome to Better River")).toBeVisible({
       timeout: 5_000,
     });
 
@@ -236,7 +236,7 @@ test.describe("Connection status indicator on mobile (Bug #5)", () => {
     await page.goto("/");
     await waitForApp(page);
 
-    await expect(page.getByText("Welcome to River")).toBeVisible({
+    await expect(page.getByText("Welcome to Better River")).toBeVisible({
       timeout: 5_000,
     });
 
@@ -252,7 +252,7 @@ test.describe("Connection status indicator on mobile (Bug #5)", () => {
 
     // Confirm we're looking at the inline (not left-rail) copy: it sits
     // inside the Welcome-screen heading's container, NOT the Rooms rail.
-    const welcomeScreen = page.locator("h1", { hasText: "Welcome to River" }).locator("..");
+    const welcomeScreen = page.locator("h1", { hasText: "Welcome to Better River" }).locator("..");
     await expect(visibleConnectionPill(welcomeScreen)).toHaveCount(1);
     await expect(visibleConnectionPill(page.locator(ROOMS_RAIL))).toHaveCount(0);
   });
@@ -265,7 +265,7 @@ test.describe("Connection status indicator on mobile (Bug #5)", () => {
     await page.goto("/");
     await waitForApp(page);
 
-    await expect(page.getByText("Welcome to River")).toBeVisible({
+    await expect(page.getByText("Welcome to Better River")).toBeVisible({
       timeout: 5_000,
     });
 

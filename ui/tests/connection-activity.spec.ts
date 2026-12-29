@@ -78,7 +78,7 @@ test.describe("Connection activity", () => {
     await expect(pill.getByTestId("connection-status-label")).toHaveText("Connecting");
     await expect(pillDots).toBeHidden();
     await callRiverTest(page, "setRoomsLoadState", "loaded");
-    await expect(page.getByRole("heading", { name: "Welcome to River" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Welcome to Better River" })).toBeVisible();
     await expect(pillDots).toBeVisible();
 
     await callRiverTest(page, "setSyncStatus", "connected");

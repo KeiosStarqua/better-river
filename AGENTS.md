@@ -1,17 +1,114 @@
-# Agent guide for River
+# DOX framework
+
+- DOX is highly performant AGENTS.md hierarchy installed here
+- Agent must follow DOX instructions across any edits
+
+## Core Contract
+
+- AGENTS.md files are binding work contracts for their subtrees
+- Work products, source materials, instructions, records, assets, and durable docs must stay understandable from the nearest applicable AGENTS.md plus every parent AGENTS.md above it
+
+## Read Before Editing
+
+1. Read the root AGENTS.md
+2. Identify every file or folder you expect to touch
+3. Walk from the repository root to each target path
+4. Read every AGENTS.md found along each route
+5. If a parent AGENTS.md lists a child AGENTS.md whose scope contains the path, read that child and continue from there
+6. Use the nearest AGENTS.md as the local contract and parent docs for repo-wide rules
+7. If docs conflict, the closer doc controls local work details, but no child doc may weaken DOX
+
+Do not rely on memory. Re-read the applicable DOX chain in the current session before editing.
+
+## Update After Editing
+
+Every meaningful change requires a DOX pass before the task is done.
+
+Update the closest owning AGENTS.md when a change affects:
+
+- purpose, scope, ownership, or responsibilities
+- durable structure, contracts, workflows, or operating rules
+- required inputs, outputs, permissions, constraints, side effects, or artifacts
+- user preferences about behavior, communication, process, organization, or quality
+- AGENTS.md creation, deletion, move, rename, or index contents
+
+Update parent docs when parent-level structure, ownership, workflow, or child index changes. Update child docs when parent changes alter local rules. Remove stale or contradictory text immediately. Small edits that do not change behavior or contracts may leave docs unchanged, but the DOX pass still must happen.
+
+## Hierarchy
+
+- Root AGENTS.md is the DOX rail: project-wide instructions, global preferences, durable workflow rules, and the top-level Child DOX Index
+- Child AGENTS.md files own domain-specific instructions and their own Child DOX Index
+- Each parent explains what its direct children cover and what stays owned by the parent
+- The closer a doc is to the work, the more specific and practical it must be
+
+## Child Doc Shape
+
+- Create a child AGENTS.md when a folder becomes a durable boundary with its own purpose, rules, responsibilities, workflow, materials, or quality standards
+- Work Guidance must reflect the current standards of the project or user instructions; if there are no specific standards or instructions yet, leave it empty
+- Verification must reflect an existing check; if no verification framework exists yet, leave it empty and update it when one exists
+
+Default section order:
+- Purpose
+- Ownership
+- Local Contracts
+- Work Guidance
+- Verification
+- Child DOX Index
+
+## Style
+
+- Keep docs concise, current, and operational
+- Document stable contracts, not diary entries
+- Put broad rules in parent docs and concrete details in child docs
+- Prefer direct bullets with explicit names
+- Do not duplicate rules across many files unless each scope needs a local version
+- Delete stale notes instead of explaining history
+- Trim obvious statements, repeated rules, misplaced detail, and warnings for risks that no longer exist
+
+## Closeout
+
+1. Re-check changed paths against the DOX chain
+2. Update nearest owning docs and any affected parents or children
+3. Refresh every affected Child DOX Index
+4. Remove stale or contradictory text
+5. Run existing verification when relevant
+6. Report any docs intentionally left unchanged and why
+
+## User Preferences
+
+### Better River deploy (Keios, 2026-12-29)
+
+- Better River is River's UI renamed and published as its own static Freenet website. **Same backend as River**: `ui/public/contracts/room_contract.wasm` and `chat_delegate.wasm` are unchanged, and no `common/`, `contracts/` or `delegates/` code was touched. Never run `cargo make build` / `sync-wasm` (they rebuild WASMs and re-key users' data); build only the UI with `dx`.
+- Website key: `better-river` (`~/.config/freenet/website-keys/better-river.toml`; back it up, never commit or print it). Contract id: `HY5wV8vCmrUbdsDSyyfoUA3P3eiGLi1Wwo2hVVETzQUF`.
+- URL: `http://127.0.0.1:7509/v1/contract/web/HY5wV8vCmrUbdsDSyyfoUA3P3eiGLi1Wwo2hVVETzQUF/`
+- Build (needs `dx` 0.7.10, temporary binary was at `/tmp/opencode/dx-0.7.10/dx`): `cd ui && npm ci && npm run build:css && dx build --release --base-path v1/contract/web/HY5wV8vCmrUbdsDSyyfoUA3P3eiGLi1Wwo2hVVETzQUF`. Output: `target/dx/river-ui/release/web/public`.
+- dx leaves old hashed `assets/river-ui-*.js` and `assets/river-ui_bg-*.wasm` after a rebuild. Before publishing, delete any asset not referenced by `index.html` (only `assets/river-ui-*.js` from `index.html` and the matching `river-ui_bg-*.wasm` are current); otherwise the archive ships dead files and grows by the old WASM size.
+- Publish/update: `fdev website update ./target/dx/river-ui/release/web/public --key better-river` (later) or `fdev website publish ...` only if the key is ever rotated. Both never change the Better River contract id for the same key.
+- Do **not** run `cargo make publish-river`: that publishes the old River web container to River's contract `raAqMhMG...` and uses River's pointer/migration gates.
+- `ui/Dioxus.toml`'s `base_path` and `ui/src/public_room.rs`'s public-room share link use the Better River contract id. `generation_watch`'s River pointer watch is off (`WATCH_RIVER_POINTERS=false`): River's pointer records describe River's own builds, and watching them would reload Better River whenever upstream River re-keys.
+- Verified 2026-12-29 in headless Chromium via the local gateway: shell title, rail brand, welcome heading all say Better River; Wasm UI connected to the local node. After disabling `WATCH_RIVER_POINTERS`, reloaded the live contract: no update banner, title "Better River - Freenet", status Connected, zero console/page errors.
+- The old River contract `raAqMhMG7KUpXBU2SxgCQ3Vh4PYjttxdSWd9ftV7RLv` belongs to the Freenet team: never publish to it or modify `published-contract/`; all Better River deploys use the `better-river` website key above.
+- `target/` and `ui/node_modules/` are regenerable build artifacts; clean them when no longer needed.
+
+### Git upstream (Keios, 2026-12-29)
+
+- Local `main` is upstream River commit `6723514b` (#1299, the snapshot Better River forked from) plus the Better River changes on top. Remote `upstream` = https://github.com/freenet/river.git (fetch only; push URL is disabled). There is no own `origin` yet.
+- Pull new River logic with `git fetch upstream main && git merge upstream/main`. Resolve conflicts keeping Better River branding/contract ids, and never modify the committed WASMs.
+
+### River project overview
 
 River is a decentralized group chat on Freenet. Rooms are contracts on the network; there is no server.
 
 - `common/` (`river-core`) is compiled into the room contract and chat delegate WASM, except modules behind client-only features (`invitation`, `stored-rooms`, `ecies-client`, ...).
 - `apps/` is **a separate Cargo workspace** with its own lockfile. `cargo make` does not build it.
 
-## Commands
+### Commands
 
 ```bash
 cargo make dev-example               # dx serve with example data (Freenet sync stays on)
 cargo make build-ui-example-no-sync  # UI with example data, no Freenet connection
-cargo make build                     # UI + web container; embeds the committed contract/delegate WASM
-cargo make sync-wasm                 # the only task that rebuilds the committed WASM (re-keys: see below)
+cargo make build                     # UI + web container; embeds the committed contract/delegate WASM (do NOT run in Better River; see Better River deploy)
+cargo make sync-wasm                 # the only task that rebuilds the committed WASM (re-keys: see below; do NOT run in Better River)
 cargo make test                      # contracts, common, delegate; run before every PR
 cargo make test-ui                   # river-ui native unit tests (CI-gated)
 cd common && cargo test private_room # after touching encryption or secret distribution
@@ -22,7 +119,7 @@ cargo make clippy && cargo fmt
 
 Use `freenet local` for routine UI work and manual testing. Use `freenet network` only to validate peer-to-peer sync or multi-node behaviour, and say in the PR that you did.
 
-## Read before you touch
+### Read before you touch
 
 Rule files in `.claude/rules/` load automatically only when you open a matching file. A command-driven task (publishing, releasing, a dependency bump) may open none, and other tools load none, so read the rule for your task first.
 
@@ -41,9 +138,9 @@ Rule files in `.claude/rules/` load automatically only when you open a matching 
 | Edit `apps/` | `native-apps.md` |
 | Release the desktop app | `desktop-release.md` |
 
-## Hard rules
+### Hard rules
 
-### WASM changes re-key
+#### WASM changes re-key
 
 A change under `delegates/`, `contracts/` or `common/`, and most changes to the root `Cargo.toml`/`Cargo.lock`, change the delegate or contract WASM and so its key. **Without a migration entry, users lose all room data.** A comment-only edit can re-key the room contract.
 
@@ -53,7 +150,7 @@ Run `cargo make add-migration` before the WASM changes, and `cargo make sign-poi
 
 Never `git add -A`, `.` or `-u`: it picks up rebuilt, non-reproducible WASM. Add files by name (`wasm-safety.md`).
 
-### State authorization rule
+#### State authorization rule
 
 **Every piece of data in contract state must be cryptographically authorized. Never accept unauthorized data, even as a "temporary" or "lenient" measure.**
 
@@ -69,7 +166,7 @@ Verify at insertion time, never "when the data arrives later". If a delta would 
 
 Fully authorized state is what makes contract migration permissionless: anyone can move a room's state to a new contract key, and the new contract checks every signature (`contract-upgrade.md`).
 
-### Backwards compatibility rule
+#### Backwards compatibility rule
 
 `ChatRoomStateV1` and all its sub-types must stay backwards-compatible.
 
@@ -81,7 +178,7 @@ Fully authorized state is what makes contract migration permissionless: anyone c
 
 This keeps any old state, normalized by `ChatRoomStateV1::normalized`, acceptable to a new WASM's `validate_state()`.
 
-### Dioxus WASM signal safety rules
+#### Dioxus WASM signal safety rules
 
 The UI is single-threaded WASM, so a re-entrant `RefCell` borrow is a panic. Full rules with examples: `dioxus-signal-safety.md`.
 
@@ -92,11 +189,11 @@ The UI is single-threaded WASM, so a re-entrant `RefCell` borrow is a panic. Ful
 - Never defer signal clears in `use_effect`.
 - Never `use_memo` against non-signal values in an always-mounted component.
 
-### Summaries are deterministic
+#### Summaries are deterministic
 
 Every field of a contract `Summary` serializes deterministically: `BTreeMap`/`BTreeSet`/sorted `Vec`, never `HashMap`/`HashSet`. freenet-core byte-compares summaries to decide staleness (`contract-summary-determinism.md`).
 
-## UI conventions
+### UI conventions
 
 Automation targets `data-testid`, never `data-dioxus-id`, which is a render-order index (freenet/river#25). Give every new interactive surface one; it is additive markup only and never changes rendering or logic. Use kebab-case `<surface>-<role>` (`send-message-button`), a plain id for list containers (`room-list`), and `<entity>-item-{id}` for list items (`room-item-{base58(owner_vk)}`, matched by `[data-testid^="room-item-"]`).
 
@@ -104,7 +201,7 @@ Automation targets `data-testid`, never `data-dioxus-id`, which is a render-orde
 
 Freenet share links in message text render as links to the reader's own node. `ui/src/util/share_link.rs` must accept exactly what freenet.org/open and freenet-core's `freenet:` handler accept; all three test against one vector file, copied at `ui/src/util/share-link-vectors.json`, and the `share-link-vectors.yml` workflow fails when it drifts. Change a rule only together with that file and the other two sides.
 
-## Releasing
+### Releasing
 
 | Surface | Goes to | How |
 |---|---|---|
@@ -120,6 +217,53 @@ Check what is live:
 curl -s http://127.0.0.1:7509/v1/contract/web/raAqMhMG7KUpXBU2SxgCQ3Vh4PYjttxdSWd9ftV7RLv/ | grep -o 'Built: [^<]*' | head -1
 ```
 
-## PRs
+### PRs
 
 Conventional Commit titles (`fix(ui): ...`). The body says why, what tests cover the change, and, when touching contracts, any redeploy steps.
+
+### Architecture Principles
+
+Code follows **Clean Architecture**: dependencies point inward (entities → use cases → adapters → frameworks). Business rules never depend on UI, DB, or framework details.
+
+#### SOLID
+
+- **S**: One reason to change per module
+- **O**: Extend behavior with new types, not edits to stable code
+- **L**: Subtypes must honor base contracts
+- **I**: Small, role-specific interfaces
+- **D**: Inner layers depend on abstractions, not concrete frameworks
+
+#### Frontend: feature layer
+
+Organize by feature under `features/<name>/` (components, hooks, api, types). Features may import `shared/`; `shared/` never imports features. Export only the public surface via `index.ts`.
+
+#### Deep modules
+
+Prefer modules with **simple interfaces and substantial hidden complexity**. Avoid shallow pass-through wrappers. Split only when a module hides real complexity — not to hit arbitrary file-size limits.
+
+#### Design patterns
+
+Use GoF patterns when they match a recurring problem — not for decoration. Catalog: https://refactoring.guru/design-patterns/catalog
+
+#### UI design: Apple HIG
+
+Design every UI against the [Apple Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/) and its eight [design principles](https://developer.apple.com/design/human-interface-guidelines/design-principles): Purpose, Agency, Responsibility, Familiarity, Flexibility, Simplicity, Craft, Delight. Get people straight to the task, make actions reversible, give clear feedback, explain every permission and data use, keep visuals and interactions consistent, and treat accessibility as a requirement from the start. Before building or reviewing a screen, read the matching [Foundations](https://developer.apple.com/design/human-interface-guidelines/foundations), [Patterns](https://developer.apple.com/design/human-interface-guidelines/patterns), and [Components](https://developer.apple.com/design/human-interface-guidelines/components) pages and follow their best practices. On Apple platforms, also follow each page's platform considerations and prefer system components. On other platforms, do not copy Apple-only conventions that conflict with the host platform. Icons stay on Phosphor (below).
+
+#### UI icons
+
+Use [Phosphor Icons](https://github.com/phosphor-icons/homepage#phosphor-icons) for every icon in the UI. Pick the official package for the stack (React: `@phosphor-icons/react`, Vue: `@phosphor-icons/vue`, web: `@phosphor-icons/web`, or the matching port). Do not mix in another icon set.
+
+## Child DOX Index
+
+- `common/AGENTS.md` — `river-core`: shared room state, crypto, wire format; compiles into contracts, delegate, UI, CLI and native apps.
+- `contracts/AGENTS.md` — Freenet WASM contracts under `contracts/` (`room-contract`, `web-container-contract`).
+- `delegates/AGENTS.md` — `chat-delegate`: per-node key/value store, signing service, private-room secret rotation.
+- `ui/AGENTS.md` — Dioxus WASM web UI (`river-ui`) and Playwright tests.
+- `cli/AGENTS.md` — `riverctl` command-line client.
+- `apps/AGENTS.md` — native apps workspace (`river-app`, `desktop`), separate Cargo workspace and lockfile.
+- `scripts/AGENTS.md` — publishing, migration and CI guard scripts plus their shell tests.
+- `discover/AGENTS.md` — `river-discover`: shared reader for the public room index (no UI/network).
+- `docs/AGENTS.md` — architecture/security notes.
+- `tools/AGENTS.md` — standalone benchmarking helpers.
+
+Each folder not listed above (for example `published-contract/`, `.claude/`, `.github/`) has no child DOX; root rules apply, and `.claude/rules/` remains the detailed rule source referenced from User Preferences.

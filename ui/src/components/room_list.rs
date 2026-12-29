@@ -436,7 +436,7 @@ pub fn RoomList() -> Element {
                         src: asset!("/assets/river_logo.svg"),
                         alt: ""
                     }
-                    span { class: "text-[18px] font-bold tracking-[-0.01em] text-text", "River" }
+                    span { class: "text-[18px] font-bold tracking-[-0.01em] text-text", "Better River" }
                 }
             }
             // Brand row (desktop): the dolphin and the wordmark.
@@ -448,7 +448,7 @@ pub fn RoomList() -> Element {
                     src: asset!("/assets/river_logo.svg"),
                     alt: ""
                 }
-                span { class: "text-[18px] font-bold tracking-[-0.01em] text-text", "River" }
+                span { class: "text-[18px] font-bold tracking-[-0.01em] text-text", "Better River" }
             }
 
             // Rooms header with create button
