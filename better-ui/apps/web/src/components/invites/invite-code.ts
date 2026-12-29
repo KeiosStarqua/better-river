@@ -36,3 +36,22 @@ export function extractInviteCode(input: string): string | null {
 
 export const INVALID_INVITE_MESSAGE =
   "That doesn't look like a valid invite code or link."
+
+export function invitationTextFromScan(raw: string): string {
+  const trimmed = raw.trim()
+  let candidate = trimmed
+  try {
+    const url = new URL(trimmed)
+    const fromSearch = url.searchParams.get('invitation')
+    if (fromSearch) candidate = fromSearch
+    else if (url.hash.includes('?invitation=')) {
+      const query = url.hash.slice(url.hash.indexOf('?') + 1).split('#')[0] ?? ''
+      const match = query.match(/(?:^|&)invitation=([^&]+)/)
+      if (match?.[1]) candidate = percentDecode(match[1])
+    }
+  } catch {
+    const match = trimmed.match(/[?&]invitation=([^&#]+)/)
+    if (match?.[1]) candidate = percentDecode(match[1])
+  }
+  return candidate.trim()
+}

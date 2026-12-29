@@ -3,8 +3,13 @@ import type { BridgeSnapshot } from './types'
 
 export type {
   AdmissionPolicy,
+  BridgeArchivedOffer,
+  BridgeArchivedState,
   BridgeDiscoverRoom,
   BridgeDiscoverSnapshot,
+  BridgeDmInvite,
+  BridgeViewedRoom,
+  BridgeViewedStatus,
   BridgeDmMessage,
   BridgeDmThread,
   BridgeIdentity,
@@ -119,6 +124,44 @@ export const bridgeApi = {
     ),
   sendDm: async (roomId: string, memberId: string, body: string) =>
     (await openBridge()).send_dm(roomId, memberId, body),
+  sendDmInvite: async (
+    roomId: string,
+    memberId: string,
+    targetRoomId: string,
+    personalMessage?: string,
+  ) =>
+    (await openBridge()).send_dm_invite(
+      roomId,
+      memberId,
+      targetRoomId,
+      personalMessage ?? null,
+    ),
+  markDmRead: async (roomId: string, memberId: string) =>
+    (await openBridge()).mark_dm_read(roomId, memberId),
+  archiveDmThread: async (roomId: string, memberId: string) =>
+    (await openBridge()).archive_dm_thread(roomId, memberId),
+  unarchiveDmThread: async (roomId: string, memberId: string) =>
+    (await openBridge()).unarchive_dm_thread(roomId, memberId),
+  updateRoomTopic: async (roomId: string, topic: string) =>
+    (await openBridge()).update_room_topic(roomId, topic),
+  openPublicRoom: async (raw: string) =>
+    JSON.parse(await (await openBridge()).open_public_room(raw)) as {
+      joined: boolean
+      roomId?: string
+    },
+  closePublicRoom: async () => (await openBridge()).close_public_room(),
+  retryPublicRoom: async () =>
+    JSON.parse(await (await openBridge()).retry_public_room()) as {
+      joined: boolean
+      roomId?: string
+    },
+  shortLinkForRoom: async (roomId: string) =>
+    (await openBridge()).short_link_for_room(roomId),
+  publicRoomLink: async (roomId: string) =>
+    (await openBridge()).public_room_link(roomId),
+  lookOlderRooms: async () => (await openBridge()).look_older_rooms(),
+  dismissOlderIdentity: async (roomId: string, identityId: string) =>
+    (await openBridge()).dismiss_older_identity(roomId, identityId),
   joinPublicRoom: async (ownerId: string, nickname: string, firstMessage: string) =>
     (await openBridge()).join_public_room(ownerId, nickname, firstMessage),
   switchIdentity: async (roomId: string, identityId: string) =>

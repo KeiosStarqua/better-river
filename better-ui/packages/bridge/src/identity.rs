@@ -399,11 +399,42 @@ fn contains_hidden_or_emoji(name: &str) -> bool {
     })
 }
 
+fn fold_confusable_char(c: char) -> char {
+    match c {
+        'а' | 'α' => 'a',
+        'в' | 'β' => 'b',
+        'е' | 'ε' => 'e',
+        'к' | 'κ' => 'k',
+        'м' => 'm',
+        'н' => 'h',
+        'о' | 'ο' => 'o',
+        'р' | 'ρ' => 'p',
+        'с' => 'c',
+        'т' | 'τ' => 't',
+        'у' | 'υ' => 'y',
+        'х' | 'χ' => 'x',
+        'і' | 'ι' => 'i',
+        'ј' => 'j',
+        'ѕ' => 's',
+        'ԁ' => 'd',
+        'һ' => 'h',
+        'ԛ' => 'q',
+        'ԝ' => 'w',
+        '0' => 'o',
+        '1' => 'l',
+        '5' => 's',
+        other => other,
+    }
+}
+
 fn normalized_name(name: &str) -> String {
-    name.chars()
-        .filter(|c| c.is_alphanumeric())
+    let folded: String = name
+        .chars()
         .flat_map(|c| c.to_lowercase())
-        .collect()
+        .map(fold_confusable_char)
+        .filter(|c| c.is_alphanumeric())
+        .collect();
+    folded.replace("rn", "m")
 }
 
 fn name_taken(room: &RoomRecord, name: &str, except: Option<MemberId>) -> bool {
@@ -1160,6 +1191,7 @@ pub(crate) async fn import_identity_impl(token: &str) -> Result<String, String> 
                 .iter()
                 .map(|(k, v)| (*k, *v))
                 .collect(),
+            topic: String::new(),
         };
         STATE.with(|s| {
             let mut s = s.borrow_mut();

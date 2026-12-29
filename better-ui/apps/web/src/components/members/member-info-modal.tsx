@@ -19,6 +19,7 @@ import {
   DialogTitle,
 } from '@better-river/ui/components/dialog'
 import { formatDateTime } from '#/lib/format'
+import { IMPERSONATION_WARNING_GLYPH, warningForMember } from '#/lib/confusable'
 import { useAppStore } from '#/lib/store'
 import type { Member } from '#/lib/types'
 import { toast } from 'sonner'
@@ -55,6 +56,7 @@ export function MemberInfoModal() {
   const roomMembers = store.activeRoomId
     ? store.membersByRoom[store.activeRoomId] ?? []
     : []
+  const warning = member ? warningForMember(member, roomMembers) : null
 
   const inviter = useMemo(() => {
     if (!member?.invitedById) return null
@@ -145,6 +147,17 @@ export function MemberInfoModal() {
                   Deputy
                 </span>
               ) : null}
+              {warning ? (
+                <span
+                  role="img"
+                  title={warning.tooltip}
+                  aria-label={warning.tooltip}
+                  data-testid="member-info-impersonation-tag"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-warning/50 bg-warning-bg px-2 py-0.5 text-[11px] font-medium text-warning-text"
+                >
+                  {IMPERSONATION_WARNING_GLYPH} {warning.label}
+                </span>
+              ) : null}
               {isSelf ? (
                 <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-link">
                   You
@@ -174,6 +187,19 @@ export function MemberInfoModal() {
             <AlertDescription>
               Joined without an invitation, so they're limited until a member
               sponsors them.
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        {warning ? (
+          <Alert data-testid="member-info-impersonation-explanation">
+            <WarningCircleIcon aria-hidden="true" />
+            <AlertTitle>{warning.label}</AlertTitle>
+            <AlertDescription>
+              <p>{warning.tooltip}</p>
+              <p className="mt-1 text-text-muted">
+                Resembles: <span className="font-medium text-text">{warning.impersonatedName}</span>
+              </p>
             </AlertDescription>
           </Alert>
         ) : null}
@@ -296,6 +322,17 @@ export function MemberInfoModal() {
             <CopyIcon className="size-4" aria-hidden="true" />
             Copy handle
           </Button>
+          {!isSelf && store.rooms.length > 1 ? (
+            <Button
+              variant="outline"
+              className="gap-1.5"
+              data-testid="member-share-invite-dm-button"
+              onClick={() => store.updateUi({ inviteViaDmMemberId: member.id })}
+            >
+              <UserPlusIcon className="size-4" aria-hidden="true" />
+              Share invite via DM
+            </Button>
+          ) : null}
           {!isSelf ? (
             <Button asChild className="gap-1.5">
               <Link

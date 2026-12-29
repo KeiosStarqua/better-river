@@ -17,8 +17,25 @@ function HomePage() {
     const params = new URLSearchParams(window.location.search)
     return params.get('invitation') ?? params.get('code')
   }, [])
+  const roomLink = useMemo(() => {
+    if (typeof window === 'undefined') return null
+    const params = new URLSearchParams(window.location.search)
+    const fromSearch = params.get('room')
+    if (fromSearch) return fromSearch
+    const match = window.location.hash.match(/[?&]room=([^&#]+)/)
+    if (!match?.[1]) return null
+    try {
+      return decodeURIComponent(match[1])
+    } catch {
+      return match[1]
+    }
+  }, [])
 
   useEffect(() => {
+    if (roomLink) {
+      navigate({ to: '/public-room', search: { room: roomLink }, replace: true })
+      return
+    }
     if (inviteCode) {
       navigate({ to: '/invites', replace: true })
       return
@@ -26,7 +43,7 @@ function HomePage() {
     if (targetId) {
       navigate({ to: '/room/$roomId', params: { roomId: targetId }, replace: true })
     }
-  }, [inviteCode, targetId, navigate])
+  }, [inviteCode, roomLink, targetId, navigate])
 
   if (targetId) {
     return (

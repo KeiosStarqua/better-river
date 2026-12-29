@@ -100,6 +100,15 @@ export interface BridgeRoom extends Room {
   selfMemberId?: string | null
   selfName?: string | null
   isOwner?: boolean
+  readOnly?: boolean
+}
+
+export interface BridgeDmInvite {
+  roomId?: string | null
+  roomName?: string | null
+  code?: string | null
+  personalMessage?: string | null
+  sent?: boolean
 }
 
 export interface BridgeDmMessage {
@@ -107,13 +116,50 @@ export interface BridgeDmMessage {
   senderId: string
   body: string
   timestamp: number
+  kind?: 'text' | 'invite' | 'invite_sent'
+  invite?: BridgeDmInvite | null
 }
 
 export interface BridgeDmThread {
   roomId: string
+  roomName?: string | null
   memberId: string
   messages: BridgeDmMessage[]
   lastActivityAt: number
+  unreadCount?: number
+  archived?: boolean
+}
+
+export interface BridgeArchivedOffer {
+  roomId: string
+  roomName: string
+  identityId: string
+  oldName: string
+  currentName?: string | null
+}
+
+export interface BridgeArchivedState {
+  status: 'idle' | 'looking' | 'found' | 'nothing' | 'failed'
+  error: string | null
+  offers: BridgeArchivedOffer[]
+}
+
+export type BridgeViewedStatus =
+  | 'resolving'
+  | 'handle_not_found'
+  | 'handle_transport_error'
+  | 'loading'
+  | 'not_found'
+  | 'invite_only'
+  | 'invalid'
+  | 'public'
+
+export interface BridgeViewedRoom {
+  status: BridgeViewedStatus
+  ownerId?: string | null
+  handle?: string | null
+  error?: string | null
+  room?: BridgeRoom | null
 }
 
 export interface BridgeDiscoverRoom {
@@ -165,4 +211,6 @@ export interface BridgeSnapshot {
   mentions: BridgeMention[]
   discover: BridgeDiscoverSnapshot
   join: BridgeJoinState | null
+  viewedRoom?: BridgeViewedRoom | null
+  archivedRooms?: BridgeArchivedState
 }

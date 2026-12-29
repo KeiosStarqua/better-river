@@ -16,9 +16,10 @@ interface MessageListProps {
   messages: Message[]
   members: Member[]
   onReply: (target: ReplyTarget) => void
+  readOnly?: boolean
 }
 
-export function MessageList({ roomId, messages, members, onReply }: MessageListProps) {
+export function MessageList({ roomId, messages, members, onReply, readOnly }: MessageListProps) {
   const { identity } = useAppStore()
   const lastMessage = messages[messages.length - 1]
   const lastFromSelf = lastMessage?.authorId === identity.id
@@ -66,6 +67,7 @@ export function MessageList({ roomId, messages, members, onReply }: MessageListP
         isSelf={message.authorId === identity.id}
         members={members}
         onReply={onReply}
+        readOnly={readOnly}
       />,
     )
     prev = message

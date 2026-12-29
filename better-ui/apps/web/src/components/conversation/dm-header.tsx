@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { ArrowLeftIcon, InfoIcon, LockIcon } from '@phosphor-icons/react'
+import { ArrowLeftIcon, InfoIcon, LockIcon, UserPlusIcon } from '@phosphor-icons/react'
 import { StatusDot } from '@better-river/ui/components/arc/status-dot/status-dot'
 import {
   Tooltip,
@@ -22,7 +22,8 @@ interface DmHeaderProps {
 }
 
 export function DmHeader({ member, backRoomId }: DmHeaderProps) {
-  const { updateUi } = useAppStore()
+  const store = useAppStore()
+  const { updateUi } = store
 
   return (
     <header
@@ -83,6 +84,23 @@ export function DmHeader({ member, backRoomId }: DmHeaderProps) {
           </span>
         </div>
       </div>
+
+      {store.rooms.length > 1 ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              data-testid="dm-thread-share-invite-button"
+              aria-label={`Share an invite with ${member.displayName}`}
+              onClick={() => updateUi({ inviteViaDmMemberId: member.id })}
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              <UserPlusIcon className="size-4" aria-hidden="true" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>Share invite</TooltipContent>
+        </Tooltip>
+      ) : null}
 
       <Tooltip>
         <TooltipTrigger asChild>

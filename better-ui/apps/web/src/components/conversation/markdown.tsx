@@ -1,5 +1,10 @@
 import { Fragment, useMemo, type ReactNode } from 'react'
 import { cn } from '@better-river/ui/lib/utils'
+import {
+  labelClaimsContradict,
+  localPathForShareTarget,
+  parseShareLink,
+} from '#/lib/share-link'
 
 export interface MentionTarget {
   id: string
@@ -106,7 +111,7 @@ function renderPlainText(text: string, keyPrefix: string, ctx: InlineContext): R
 }
 
 const INLINE_RE =
-  /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\(([^)\s<>"']+)\)|(https?:\/\/[^\s<>"']+)|\*([^*\n]+)\*/g
+  /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\(([^)\s<>"']+)\)|(https?:\/\/[^\s<>"']+)|(freenet:[^\s<>"']+)|\*([^*\n]+)\*/g
 
 function renderInline(
   text: string,
@@ -143,14 +148,17 @@ function renderInline(
       )
     } else if (match[3] !== undefined && match[4] !== undefined) {
       const label = match[3]
-      const safe = sanitizeUrl(match[4])
-      if (safe) {
+      const rawHref = match[4]
+      const shareTarget = parseShareLink(rawHref)
+      const href = shareTarget ? localPathForShareTarget(shareTarget) : sanitizeUrl(rawHref)
+      if (href && !labelClaimsContradict([label], rawHref)) {
         out.push(
           <a
             key={key}
-            href={safe}
-            target="_blank"
-            rel="noopener noreferrer"
+            href={href}
+            target={shareTarget ? undefined : '_blank'}
+            rel={shareTarget ? undefined : 'noopener noreferrer'}
+            data-share-link={shareTarget ? 'true' : undefined}
           >
             {renderInline(label, ctx, key, depth + 1)}
           </a>,
@@ -160,10 +168,17 @@ function renderInline(
       }
     } else if (match[5] !== undefined) {
       const { url, trailing } = trimUrl(match[5])
-      const safe = sanitizeUrl(url)
-      if (safe) {
+      const shareTarget = parseShareLink(url)
+      const href = shareTarget ? localPathForShareTarget(shareTarget) : sanitizeUrl(url)
+      if (href && !labelClaimsContradict([url], url)) {
         out.push(
-          <a key={key} href={safe} target="_blank" rel="noopener noreferrer">
+          <a
+            key={key}
+            href={href}
+            target={shareTarget ? undefined : '_blank'}
+            rel={shareTarget ? undefined : 'noopener noreferrer'}
+            data-share-link={shareTarget ? 'true' : undefined}
+          >
             {url}
           </a>,
         )
@@ -172,9 +187,22 @@ function renderInline(
       }
       if (trailing) out.push(trailing)
     } else if (match[6] !== undefined) {
+      const { url, trailing } = trimUrl(match[6])
+      const shareTarget = parseShareLink(url)
+      if (shareTarget) {
+        out.push(
+          <a key={key} href={localPathForShareTarget(shareTarget)} data-share-link="true">
+            {url}
+          </a>,
+        )
+      } else {
+        out.push(<span key={key}>{url}</span>)
+      }
+      if (trailing) out.push(trailing)
+    } else if (match[7] !== undefined) {
       out.push(
         <em key={key} className="italic">
-          {renderInline(match[6], ctx, key, depth + 1)}
+          {renderInline(match[7], ctx, key, depth + 1)}
         </em>,
       )
     }

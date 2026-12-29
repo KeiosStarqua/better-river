@@ -76,7 +76,7 @@ function DmNotFound({ backRoomId }: { backRoomId: string | null }) {
 function DmPage() {
   const { memberId } = Route.useParams()
   const store = useAppStore()
-  const { selectDm, membersByRoom, identity, dmThreads, activeRoomId } = store
+  const { selectDm, markDmRead, membersByRoom, identity, dmThreads, activeRoomId } = store
 
   useEffect(() => {
     selectDm(memberId)
@@ -98,6 +98,14 @@ function DmPage() {
     )?.[0] ??
     null
   const backRoomId = memberRoomId ?? activeRoomId ?? null
+  const threadRoomId = thread?.roomId ?? memberRoomId
+  const messageCount = messages.length
+
+  useEffect(() => {
+    if (!threadRoomId) return
+    if (document.visibilityState !== 'visible') return
+    markDmRead(threadRoomId, memberId)
+  }, [threadRoomId, memberId, messageCount, markDmRead])
 
   if (!member) return <DmNotFound backRoomId={backRoomId} />
 

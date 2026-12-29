@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as DiscoverRouteImport } from './routes/discover'
 import { Route as InvitesRouteImport } from './routes/invites'
+import { Route as PublicRoomRouteImport } from './routes/public-room'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as DmMemberIdRouteImport } from './routes/dm.$memberId'
 import { Route as RoomRoomIdRouteImport } from './routes/room.$roomId'
@@ -29,6 +30,11 @@ const DiscoverRoute = DiscoverRouteImport.update({
 const InvitesRoute = InvitesRouteImport.update({
   id: '/invites',
   path: '/invites',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PublicRoomRoute = PublicRoomRouteImport.update({
+  id: '/public-room',
+  path: '/public-room',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -51,6 +57,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/discover': typeof DiscoverRoute
   '/invites': typeof InvitesRoute
+  '/public-room': typeof PublicRoomRoute
   '/settings': typeof SettingsRoute
   '/dm/$memberId': typeof DmMemberIdRoute
   '/room/$roomId': typeof RoomRoomIdRoute
@@ -59,6 +66,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/discover': typeof DiscoverRoute
   '/invites': typeof InvitesRoute
+  '/public-room': typeof PublicRoomRoute
   '/settings': typeof SettingsRoute
   '/dm/$memberId': typeof DmMemberIdRoute
   '/room/$roomId': typeof RoomRoomIdRoute
@@ -68,6 +76,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/discover': typeof DiscoverRoute
   '/invites': typeof InvitesRoute
+  '/public-room': typeof PublicRoomRoute
   '/settings': typeof SettingsRoute
   '/dm/$memberId': typeof DmMemberIdRoute
   '/room/$roomId': typeof RoomRoomIdRoute
@@ -78,6 +87,7 @@ export interface FileRouteTypes {
     | '/'
     | '/discover'
     | '/invites'
+    | '/public-room'
     | '/settings'
     | '/dm/$memberId'
     | '/room/$roomId'
@@ -86,6 +96,7 @@ export interface FileRouteTypes {
     | '/'
     | '/discover'
     | '/invites'
+    | '/public-room'
     | '/settings'
     | '/dm/$memberId'
     | '/room/$roomId'
@@ -94,6 +105,7 @@ export interface FileRouteTypes {
     | '/'
     | '/discover'
     | '/invites'
+    | '/public-room'
     | '/settings'
     | '/dm/$memberId'
     | '/room/$roomId'
@@ -103,6 +115,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   DiscoverRoute: typeof DiscoverRoute
   InvitesRoute: typeof InvitesRoute
+  PublicRoomRoute: typeof PublicRoomRoute
   SettingsRoute: typeof SettingsRoute
   DmMemberIdRoute: typeof DmMemberIdRoute
   RoomRoomIdRoute: typeof RoomRoomIdRoute
@@ -129,6 +142,13 @@ declare module '@tanstack/react-router' {
       path: '/invites'
       fullPath: '/invites'
       preLoaderRoute: typeof InvitesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/public-room': {
+      id: '/public-room'
+      path: '/public-room'
+      fullPath: '/public-room'
+      preLoaderRoute: typeof PublicRoomRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -159,6 +179,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DiscoverRoute: DiscoverRoute,
   InvitesRoute: InvitesRoute,
+  PublicRoomRoute: PublicRoomRoute,
   SettingsRoute: SettingsRoute,
   DmMemberIdRoute: DmMemberIdRoute,
   RoomRoomIdRoute: RoomRoomIdRoute,

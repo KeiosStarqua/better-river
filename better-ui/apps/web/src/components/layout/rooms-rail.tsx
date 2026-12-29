@@ -39,6 +39,7 @@ import {
 } from '@better-river/ui/components/dropdown-menu'
 import { StatusDot } from '@better-river/ui/components/arc/status-dot/status-dot'
 import { cn } from '@better-river/ui/lib/utils'
+import { OlderRooms } from '#/components/rooms/older-rooms'
 import { useAppStore } from '#/lib/store'
 import type { Member, SyncStatus, ThemeMode } from '#/lib/types'
 import { avatarStyle, formatRelative, hueForName, initials } from '#/lib/format'
@@ -118,6 +119,7 @@ export function RoomsRail() {
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
   const [mentionsOpen, setMentionsOpen] = useState(false)
+  const [archivedDmsOpen, setArchivedDmsOpen] = useState(false)
 
   // Sync the store's theme state with the preference the root script applied.
   useEffect(() => {
@@ -183,6 +185,14 @@ export function RoomsRail() {
   const sortedDmThreads = useMemo(
     () => [...store.dmThreads].sort((a, b) => b.lastActivityAt - a.lastActivityAt),
     [store.dmThreads],
+  )
+  const activeDmThreads = useMemo(
+    () => sortedDmThreads.filter((thread) => !thread.archived),
+    [sortedDmThreads],
+  )
+  const archivedDmThreads = useMemo(
+    () => sortedDmThreads.filter((thread) => thread.archived),
+    [sortedDmThreads],
   )
 
   const connection = CONNECTION_META[store.connectionStatus]
@@ -627,6 +637,8 @@ export function RoomsRail() {
           )}
         </div>
 
+        <OlderRooms />
+
         <div className="mt-3 flex items-center justify-between pr-1">
           <SectionLabel>Direct messages</SectionLabel>
           <DropdownMenu>
@@ -678,12 +690,12 @@ export function RoomsRail() {
         </div>
 
         <div className="flex flex-col gap-0.5" data-testid="dm-list">
-          {sortedDmThreads.length === 0 ? (
+          {activeDmThreads.length === 0 ? (
             <p className="px-2 py-2 text-xs text-text-muted">
               No direct messages yet.
             </p>
           ) : (
-            sortedDmThreads.map((thread) => {
+            activeDmThreads.map((thread) => {
               const member = membersById.get(thread.memberId)
               const name = member?.displayName ?? thread.memberId
               const hue = member?.avatarHue ?? hueForName(thread.memberId)
@@ -693,66 +705,128 @@ export function RoomsRail() {
                 : 'No messages yet'
               const active = pathname === `/dm/${thread.memberId}`
               return (
-                <Link
-                  key={thread.memberId}
-                  to="/dm/$memberId"
-                  params={{ memberId: thread.memberId }}
-                  onClick={() => {
-                    store.selectDm(thread.memberId)
-                    store.setMobileView('chat')
-                  }}
-                  aria-current={active ? 'page' : undefined}
-                  className={cn(
-                    'flex items-center gap-2.5 rounded-lg px-2 py-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
-                    active
-                      ? 'bg-accent-soft text-link'
-                      : 'text-text hover:bg-row-hover',
-                  )}
-                  data-testid={`dm-item-${thread.memberId}`}
-                >
-                  <AvatarDisc name={name} hue={hue} />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <span
-                        className={cn(
-                          'truncate text-sm font-semibold',
-                          active && 'text-link',
-                        )}
-                      >
-                        {name}
-                      </span>
-                      <span
-                        className={cn(
-                          'ml-auto shrink-0 text-[10px]',
-                          active ? 'text-link/70' : 'text-text-muted',
-                        )}
-                      >
-                        {formatRelative(thread.lastActivityAt)}
-                      </span>
-                    </span>
-                    <span className="mt-0.5 flex min-w-0 items-center gap-1.5">
-                      <span
-                        className={cn(
-                          'min-w-0 flex-1 truncate text-xs',
-                          active ? 'text-link/80' : 'text-text-muted',
-                        )}
-                      >
-                        {preview}
-                      </span>
-                      {thread.unreadCount > 0 && (
+                <div key={`${thread.roomId}:${thread.memberId}`} className="group relative">
+                  <Link
+                    to="/dm/$memberId"
+                    params={{ memberId: thread.memberId }}
+                    onClick={() => {
+                      store.selectDm(thread.memberId)
+                      store.setMobileView('chat')
+                    }}
+                    aria-current={active ? 'page' : undefined}
+                    className={cn(
+                      'flex items-center gap-2.5 rounded-lg py-2 pl-2 pr-8 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+                      active
+                        ? 'bg-accent-soft text-link'
+                        : 'text-text hover:bg-row-hover',
+                    )}
+                    data-testid={`dm-item-${thread.memberId}`}
+                  >
+                    <AvatarDisc name={name} hue={hue} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex min-w-0 items-center gap-1.5">
                         <span
-                          className="min-w-4 shrink-0 rounded-full bg-link px-1 py-px text-center text-[10px] font-bold leading-tight text-white"
-                          aria-label={`${thread.unreadCount} unread`}
+                          className={cn(
+                            'truncate text-sm font-semibold',
+                            active && 'text-link',
+                          )}
                         >
-                          {thread.unreadCount}
+                          {name}
                         </span>
-                      )}
+                        <span
+                          className={cn(
+                            'ml-auto shrink-0 text-[10px]',
+                            active ? 'text-link/70' : 'text-text-muted',
+                          )}
+                        >
+                          {formatRelative(thread.lastActivityAt)}
+                        </span>
+                      </span>
+                      <span className="mt-0.5 flex min-w-0 items-center gap-1.5">
+                        <span
+                          className={cn(
+                            'min-w-0 flex-1 truncate text-xs',
+                            active ? 'text-link/80' : 'text-text-muted',
+                          )}
+                        >
+                          {preview}
+                        </span>
+                        {thread.unreadCount > 0 && (
+                          <span
+                            className="min-w-4 shrink-0 rounded-full bg-link px-1 py-px text-center text-[10px] font-bold leading-tight text-white"
+                            aria-label={`${thread.unreadCount} unread`}
+                          >
+                            {thread.unreadCount}
+                          </span>
+                        )}
+                      </span>
                     </span>
-                  </span>
-                </Link>
+                  </Link>
+                  <button
+                    type="button"
+                    aria-label={`Archive conversation with ${name}`}
+                    title="Archive this conversation. It will return if either of you sends a new DM."
+                    data-testid={`dm-archive-${thread.memberId}`}
+                    onClick={(event) => {
+                      event.preventDefault()
+                      store.archiveDmThread(thread.roomId, thread.memberId)
+                    }}
+                    className="absolute right-1 top-1/2 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded text-text-muted opacity-100 transition hover:bg-surface hover:text-danger sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+                  >
+                    <XIcon className="size-3" aria-hidden="true" />
+                  </button>
+                </div>
               )
             })
           )}
+          {archivedDmThreads.length > 0 ? (
+            <div className="px-2 pt-1">
+              <button
+                type="button"
+                data-testid="dm-archived-toggle"
+                aria-expanded={archivedDmsOpen}
+                onClick={() => setArchivedDmsOpen((open) => !open)}
+                className="text-xs text-text-muted underline-offset-2 transition-colors hover:text-text hover:underline"
+              >
+                Archived ({archivedDmThreads.length})
+              </button>
+              {archivedDmsOpen ? (
+                <div className="mt-1 flex flex-col gap-0.5" data-testid="dm-archived-list">
+                  {archivedDmThreads.map((thread) => {
+                    const member = membersById.get(thread.memberId)
+                    const name = member?.displayName ?? thread.memberId
+                    return (
+                      <div
+                        key={`${thread.roomId}:${thread.memberId}`}
+                        className="flex items-center gap-1 rounded-lg px-1 py-1 text-xs"
+                      >
+                        <Link
+                          to="/dm/$memberId"
+                          params={{ memberId: thread.memberId }}
+                          onClick={() => {
+                            store.selectDm(thread.memberId)
+                            store.setMobileView('chat')
+                          }}
+                          className="min-w-0 flex-1 truncate rounded px-1 py-0.5 text-text-secondary hover:bg-row-hover hover:text-text"
+                          data-testid={`dm-archived-item-${thread.memberId}`}
+                        >
+                          {name}
+                        </Link>
+                        <button
+                          type="button"
+                          data-testid={`dm-unarchive-${thread.memberId}`}
+                          onClick={() => store.unarchiveDmThread(thread.roomId, thread.memberId)}
+                          className="shrink-0 rounded px-1.5 py-0.5 text-[10px] text-text-muted hover:bg-surface hover:text-text"
+                        >
+                          Un-archive
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </div>
 

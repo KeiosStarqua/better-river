@@ -1,11 +1,15 @@
+import { useState } from 'react'
+import { toast } from 'sonner'
 import {
   ArrowBendUpLeftIcon,
   CopyIcon,
   DotsThreeIcon,
   InfoIcon,
   LinkIcon,
+  PencilSimpleIcon,
   ProhibitIcon,
   SmileyStickerIcon,
+  TrashIcon,
   SpinnerGapIcon,
   UserPlusIcon,
   WarningCircleIcon,
@@ -19,6 +23,7 @@ import {
 } from '@better-river/ui/components/dropdown-menu'
 import { avatarStyle, formatDateTime, formatTime, initials } from '#/lib/format'
 import { useAppStore } from '#/lib/store'
+import { IMPERSONATION_WARNING_GLYPH, warningForMember } from '#/lib/confusable'
 import { useMessageTranslation } from '#/lib/translation'
 import type { Member, Message } from '#/lib/types'
 import { copyToClipboard } from './clipboard'
@@ -26,6 +31,7 @@ import { EmojiPicker } from './emoji-picker'
 import { Markdown } from './markdown'
 import { MessageTranslationStatus } from './message-translation'
 import { messagePreview, type ReplyTarget } from './types'
+import { MobileMessageSheet } from './mobile-message-sheet'
 
 const toolbarButtonClass =
   'inline-flex size-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-surface-hover hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50'
@@ -37,6 +43,7 @@ interface MessageItemProps {
   isSelf: boolean
   members: Member[]
   onReply: (target: ReplyTarget) => void
+  readOnly?: boolean
 }
 
 function SystemNotice({ message }: { message: Message }) {
@@ -96,13 +103,23 @@ function ChatMessageItem({
   isSelf,
   members,
   onReply,
+  readOnly = false,
 }: MessageItemProps) {
   const store = useAppStore()
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(message.body)
+  const [sheetOpen, setSheetOpen] = useState(false)
   const translation = useMessageTranslation(message.body, isSelf)
   const displayText =
     translation.enabled && translation.translated && !translation.showOriginal
       ? translation.translated
       : message.body
+  const author = members.find((member) => member.id === message.authorId)
+  const authorWarning = author && !isSelf ? warningForMember(author, members) : null
+  const selfMember = members.find((member) => member.id === store.identity.id)
+  const canModerate = Boolean(store.identity.isOwner || selfMember?.isDeputy)
+  const canBanNewcomer =
+    !readOnly && !isSelf && Boolean(author?.isNewcomer) && canModerate
 
   const { toggleReaction, retryMessage, updateUi } = store
 
@@ -124,13 +141,54 @@ function ChatMessageItem({
     })
   }
 
+  const handleDelete = () => {
+    if (!window.confirm('Delete this message?')) return
+    void store.deleteMessage(roomId, message.id).then((ok) => {
+      if (ok) toast.success('Message deleted')
+    })
+  }
+
+  const handleBanNewcomer = () => {
+    if (!author) return
+    void store.banMember(author.id).then((ok) => {
+      if (ok) toast.success(`Banned ${author.displayName}`)
+    })
+  }
+
+  const startEdit = () => {
+    setDraft(message.body)
+    setEditing(true)
+  }
+
+  const saveEdit = async () => {
+    const text = draft.trim()
+    if (!text) return
+    const ok = await store.editMessage(roomId, message.id, text)
+    if (ok) setEditing(false)
+  }
+
   return (
     <div
       ref={translation.observe}
       id={message.id}
       data-testid={`message-item-${message.id}`}
+      onClick={(event) => {
+        if (readOnly || editing) return
+        if (typeof window === 'undefined' || window.innerWidth >= 768) return
+        const target = event.target as HTMLElement
+        if (
+          target.closest(
+            'a, button, input, textarea, select, label, [role="button"], [data-row-actions="exclude"]',
+          )
+        ) {
+          return
+        }
+        const selection = window.getSelection()
+        if (selection && !selection.isCollapsed) return
+        setSheetOpen(true)
+      }}
       className={cn(
-        'group relative flex gap-3 px-3 transition-colors sm:px-4',
+        'group relative flex touch-manipulation gap-3 px-3 transition-colors sm:px-4',
         grouped ? 'py-0.5' : 'pt-2 pb-0.5',
         isSelf ? 'bg-row-self hover:bg-row-self-hover' : 'hover:bg-row-hover',
       )}
@@ -159,6 +217,17 @@ function ChatMessageItem({
         {!grouped && (
           <div className="flex flex-wrap items-baseline gap-x-2">
             <span className="text-sm font-semibold text-text">{message.authorName}</span>
+            {authorWarning ? (
+              <span
+                role="img"
+                title={authorWarning.tooltip}
+                aria-label={authorWarning.tooltip}
+                data-testid="message-author-impersonation-warning"
+                className="text-xs text-warning-text"
+              >
+                {IMPERSONATION_WARNING_GLYPH}
+              </span>
+            ) : null}
             <time
               dateTime={new Date(message.timestamp).toISOString()}
               title={formatDateTime(message.timestamp)}
@@ -178,11 +247,41 @@ function ChatMessageItem({
           </div>
         )}
 
-        <Markdown
-          text={displayText}
-          members={members}
-          onMentionClick={(memberId) => updateUi({ memberInfoId: memberId })}
-        />
+        {editing ? (
+          <div className="mt-1 flex flex-col gap-2">
+            <textarea
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              rows={Math.min(6, Math.max(2, draft.split('\n').length))}
+              data-testid="message-edit-input"
+              className="w-full resize-y rounded-lg border border-border bg-panel px-2.5 py-1.5 text-sm text-text outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                data-testid="message-edit-save"
+                onClick={() => void saveEdit()}
+                className="rounded-lg bg-primary px-3 py-1 text-xs font-medium text-primary-foreground"
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                data-testid="message-edit-cancel"
+                onClick={() => setEditing(false)}
+                className="rounded-lg border border-border px-3 py-1 text-xs text-text"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <Markdown
+            text={displayText}
+            members={members}
+            onMentionClick={(memberId) => updateUi({ memberInfoId: memberId })}
+          />
+        )}
         <MessageTranslationStatus
           messageId={message.id}
           translation={translation}
@@ -213,7 +312,7 @@ function ChatMessageItem({
             <button
               key={reaction.emoji}
               type="button"
-              onClick={() => toggleReaction(roomId, message.id, reaction.emoji)}
+              onClick={() => { if (!readOnly) toggleReaction(roomId, message.id, reaction.emoji) }}
               aria-pressed={reaction.reactedByMe}
               aria-label={`${reaction.emoji} ${reaction.count} ${reaction.count === 1 ? 'reaction' : 'reactions'}${reaction.reactedByMe ? ', including yours' : ''}`}
               className={cn(
@@ -227,28 +326,55 @@ function ChatMessageItem({
               <span className="tabular-nums">{reaction.count}</span>
             </button>
           ))}
-          <EmojiPicker
-            side="top"
-            align="start"
-            onSelect={(emoji) => toggleReaction(roomId, message.id, emoji)}
-            trigger={
-              <button
-                type="button"
-                data-testid={`add-reaction-${message.id}`}
-                aria-label="Add reaction"
-                className="inline-flex size-6 items-center justify-center rounded-full border border-border text-text-muted transition-colors hover:bg-surface-hover hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-              >
-                <SmileyStickerIcon className="size-3.5" aria-hidden="true" />
-              </button>
-            }
-          />
+          {!readOnly ? (
+            <EmojiPicker
+              side="top"
+              align="start"
+              onSelect={(emoji) => toggleReaction(roomId, message.id, emoji)}
+              trigger={
+                <button
+                  type="button"
+                  data-testid={`add-reaction-${message.id}`}
+                  aria-label="Add reaction"
+                  className="inline-flex size-6 items-center justify-center rounded-full border border-border text-text-muted transition-colors hover:bg-surface-hover hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                >
+                  <SmileyStickerIcon className="size-3.5" aria-hidden="true" />
+                </button>
+              }
+            />
+          ) : null}
         </div>
       </div>
 
+      {!readOnly ? (
+        <button
+          type="button"
+          data-testid="mobile-message-actions-entry"
+          aria-label="Message options"
+          onClick={() => setSheetOpen(true)}
+          className="sr-only md:hidden"
+        >
+          Message options
+        </button>
+      ) : null}
+      {sheetOpen && !readOnly ? (
+        <MobileMessageSheet
+          message={message}
+          isSelf={isSelf}
+          canBanNewcomer={canBanNewcomer}
+          onClose={() => setSheetOpen(false)}
+          onReply={() => handleReply()}
+          onEdit={startEdit}
+          onDelete={handleDelete}
+          onBanNewcomer={handleBanNewcomer}
+          onReact={(emoji) => toggleReaction(roomId, message.id, emoji)}
+        />
+      ) : null}
       <div
         className={cn(
-          'absolute right-3 z-20 flex items-center gap-0.5 rounded-lg border border-border bg-panel p-0.5 opacity-0 shadow-sm transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100',
+          'absolute right-3 z-20 hidden items-center gap-0.5 rounded-lg border border-border bg-panel p-0.5 opacity-0 shadow-sm transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 md:flex',
           grouped ? 'top-0' : 'top-0.5',
+          readOnly && 'hidden',
         )}
       >
         <EmojiPicker
@@ -308,6 +434,24 @@ function ChatMessageItem({
               <ArrowBendUpLeftIcon aria-hidden="true" />
               Reply
             </DropdownMenuItem>
+            {isSelf && !readOnly ? (
+              <>
+                <DropdownMenuItem onSelect={startEdit} data-testid={`message-edit-${message.id}`}>
+                  <PencilSimpleIcon aria-hidden="true" />
+                  Edit
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={handleDelete} data-testid={`message-delete-${message.id}`}>
+                  <TrashIcon aria-hidden="true" />
+                  Delete
+                </DropdownMenuItem>
+              </>
+            ) : null}
+            {canBanNewcomer ? (
+              <DropdownMenuItem onSelect={handleBanNewcomer}>
+                <ProhibitIcon aria-hidden="true" />
+                Ban newcomer
+              </DropdownMenuItem>
+            ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

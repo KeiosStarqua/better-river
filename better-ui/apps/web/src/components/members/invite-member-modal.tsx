@@ -18,6 +18,7 @@ import { bridgeApi } from '@better-river/client'
 import { toast } from 'sonner'
 import { copyToClipboard } from './clipboard'
 import { MemberAvatar } from './member-avatar'
+import { InviteQr } from '#/components/invites/invite-qr'
 
 export function InviteMemberModal() {
   const store = useAppStore()
@@ -175,6 +176,17 @@ export function InviteMemberModal() {
             </div>
           </div>
         )}
+
+        {invite ? (
+          <div className="flex flex-col items-center gap-2 rounded-lg border border-border bg-surface/30 p-3 text-center">
+            <span className="text-sm font-medium text-text">QR code</span>
+            <p className="text-xs text-text-muted">
+              Have the other person open Enter Invite Code and tap Scan QR code.
+              This is the same single-use code as above.
+            </p>
+            <InviteQr code={invite.code} />
+          </div>
+        ) : null}
 
         <p className="text-sm text-text-muted">
           {restricted

@@ -35,13 +35,29 @@ const headerIconButtonClass =
   'inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50'
 
 export function RoomHeader({ room }: { room: Room }) {
-  const { membersPanelOpen, toggleMembersPanel, updateUi } = useAppStore()
+  const {
+    membersPanelOpen,
+    toggleMembersPanel,
+    updateUi,
+    publicRoomLink,
+    shortLinkForRoom,
+  } = useAppStore()
   const membersOpen = membersPanelOpen === true
   const isPrivate = room.privacy === 'private'
 
   const handleCopyLink = () => {
     const base = `${window.location.origin}${window.location.pathname}`
     void copyToClipboard(`${base}#/room/${room.id}`, 'Room link copied')
+  }
+
+  const handleCopyPublicLink = async () => {
+    const link = await publicRoomLink(room.id)
+    if (link) void copyToClipboard(link, 'Public room link copied')
+  }
+
+  const handleCopyShortLink = async () => {
+    const link = await shortLinkForRoom(room.id)
+    if (link) void copyToClipboard(link, 'Short room link copied')
   }
 
   return (
@@ -152,6 +168,24 @@ export function RoomHeader({ room }: { room: Room }) {
               <LinkIcon aria-hidden="true" />
               Copy room link
             </DropdownMenuItem>
+            {!isPrivate ? (
+              <>
+                <DropdownMenuItem
+                  onSelect={() => void handleCopyPublicLink()}
+                  data-testid="copy-public-room-link"
+                >
+                  <GlobeIcon aria-hidden="true" />
+                  Copy public room link
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => void handleCopyShortLink()}
+                  data-testid="copy-short-room-link"
+                >
+                  <LinkIcon aria-hidden="true" />
+                  Copy short link
+                </DropdownMenuItem>
+              </>
+            ) : null}
             <DropdownMenuItem onSelect={() => updateUi({ inviteMemberOpen: true })}>
               <UserPlusIcon aria-hidden="true" />
               Invite member
