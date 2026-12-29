@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { useRouterState } from '@tanstack/react-router'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   ArrowsClockwiseIcon,
   ChatCircleIcon,
@@ -15,15 +15,52 @@ import { MembersPanel } from '#/components/members/members-panel'
 
 export function AppLayout({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const navigate = useNavigate()
   const store = useAppStore()
-  const { mobileView, membersPanelOpen, setMobileView } = store
+  const { mobileView, membersPanelOpen, setMobileView, activeRoomId, activeDmMemberId } =
+    store
 
   const isConversation =
     pathname.startsWith('/room/') || pathname.startsWith('/dm/')
-  // Full-width pages (discover, invites, settings) have no members panel, so a
-  // stale "members" mobile view falls back to the page itself.
-  const mobile =
-    isConversation || mobileView === 'rooms' ? mobileView : 'chat'
+  // Full-width pages (discover, invites, settings, public room) belong to the
+  // Rooms section on mobile, not to the Chat tab.
+  const isFullPage =
+    pathname === '/discover' ||
+    pathname === '/invites' ||
+    pathname === '/settings' ||
+    pathname.startsWith('/public-room')
+  const mobile = isConversation
+    ? mobileView
+    : mobileView === 'rooms'
+      ? 'rooms'
+      : isFullPage
+        ? 'page'
+        : 'chat'
+  const activeTab = mobile === 'page' ? 'rooms' : mobile
+
+  const tabs = [
+    { id: 'rooms' as const, label: 'Rooms', Icon: ListIcon },
+    { id: 'chat' as const, label: 'Chat', Icon: ChatCircleIcon },
+    { id: 'members' as const, label: 'Members', Icon: UsersIcon },
+  ]
+
+  const openTab = (id: (typeof tabs)[number]['id']) => {
+    if (id === 'chat' && isFullPage) {
+      setMobileView('chat')
+      if (activeDmMemberId) {
+        void navigate({
+          to: '/dm/$memberId',
+          params: { memberId: activeDmMemberId },
+        })
+      } else if (activeRoomId) {
+        void navigate({ to: '/room/$roomId', params: { roomId: activeRoomId } })
+      } else {
+        void navigate({ to: '/' })
+      }
+      return
+    }
+    setMobileView(id)
+  }
 
   const membersVisibility =
     membersPanelOpen === true
@@ -31,12 +68,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
       : membersPanelOpen === false
         ? cn(mobile === 'members' ? 'flex' : 'hidden', 'md:hidden')
         : cn(mobile === 'members' ? 'flex' : 'hidden', 'md:hidden lg:flex')
-
-  const tabs = [
-    { id: 'rooms' as const, label: 'Rooms', Icon: ListIcon },
-    { id: 'chat' as const, label: 'Chat', Icon: ChatCircleIcon },
-    { id: 'members' as const, label: 'Members', Icon: UsersIcon },
-  ]
 
   return (
     <div className="app-root flex h-full w-full flex-col overflow-hidden bg-bg text-text">
@@ -81,7 +112,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <main
           className={cn(
             'min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-bg md:flex',
-            mobile === 'chat' ? 'flex' : 'hidden',
+            mobile === 'chat' || mobile === 'page' ? 'flex' : 'hidden',
           )}
         >
           {children}
@@ -105,13 +136,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
         className="flex h-14 shrink-0 items-stretch border-t border-border bg-panel md:hidden"
       >
         {tabs.map(({ id, label, Icon }) => {
-          const active = mobile === id
+          const active = activeTab === id
           const disabled = id === 'members' && !isConversation
           return (
             <button
               key={id}
               type="button"
-              onClick={() => setMobileView(id)}
+              onClick={() => openTab(id)}
               disabled={disabled}
               aria-current={active ? 'page' : undefined}
               data-testid={`mobile-nav-${id}`}
