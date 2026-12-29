@@ -39,6 +39,9 @@ const config = defineConfig({
   optimizeDeps: {
     exclude: ['@better-river/bridge'],
   },
+  worker: {
+    format: 'es',
+  },
 })
 
 export default config

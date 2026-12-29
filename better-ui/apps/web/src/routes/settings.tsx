@@ -5,6 +5,7 @@ import { NetworkSection } from '#/components/settings/network-section'
 import { NotificationsSection } from '#/components/settings/notifications-section'
 import { PrivacySection } from '#/components/settings/privacy-section'
 import { ProfileSection } from '#/components/settings/profile-section'
+import { TranslationSection } from '#/components/settings/translation-section'
 
 export const Route = createFileRoute('/settings')({
   component: SettingsPage,
@@ -28,6 +29,7 @@ function SettingsPage() {
           <ProfileSection />
           <AppearanceSection />
           <NotificationsSection />
+          <TranslationSection />
           <PrivacySection />
           <NetworkSection />
           <AboutSection />

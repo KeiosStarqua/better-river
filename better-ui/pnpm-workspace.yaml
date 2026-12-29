@@ -10,8 +10,11 @@ minimumReleaseAgeExclude:
   - "@turbo/windows-64@2.11.18"
   - "@turbo/windows-arm64@2.11.18"
   - turbo@2.11.18
+  - "@huggingface/transformers@4.4.0"
 
-onlyBuiltDependencies:
-  - esbuild
-  - lightningcss
-  - "@tailwindcss/oxide"
+allowBuilds:
+  "@tailwindcss/oxide": true
+  esbuild: true
+  lightningcss: true
+  onnxruntime-node: false
+  protobufjs: false

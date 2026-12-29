@@ -19,10 +19,12 @@ import {
 } from '@better-river/ui/components/dropdown-menu'
 import { avatarStyle, formatDateTime, formatTime, initials } from '#/lib/format'
 import { useAppStore } from '#/lib/store'
+import { useMessageTranslation } from '#/lib/translation'
 import type { Member, Message } from '#/lib/types'
 import { copyToClipboard } from './clipboard'
 import { EmojiPicker } from './emoji-picker'
 import { Markdown } from './markdown'
+import { MessageTranslationStatus } from './message-translation'
 import { messagePreview, type ReplyTarget } from './types'
 
 const toolbarButtonClass =
@@ -57,7 +59,14 @@ function SystemNotice({ message }: { message: Message }) {
   )
 }
 
-export function MessageItem({
+export function MessageItem(props: MessageItemProps) {
+  if (props.message.kind !== 'message') {
+    return <SystemNotice message={props.message} />
+  }
+  return <ChatMessageItem {...props} />
+}
+
+function ChatMessageItem({
   roomId,
   message,
   grouped,
@@ -66,7 +75,11 @@ export function MessageItem({
   onReply,
 }: MessageItemProps) {
   const store = useAppStore()
-  if (message.kind !== 'message') return <SystemNotice message={message} />
+  const translation = useMessageTranslation(message.body, isSelf)
+  const displayText =
+    translation.enabled && translation.translated && !translation.showOriginal
+      ? translation.translated
+      : message.body
 
   const { toggleReaction, retryMessage, updateUi } = store
 
@@ -89,6 +102,7 @@ export function MessageItem({
 
   return (
     <div
+      ref={translation.observe}
       id={message.id}
       data-testid={`message-item-${message.id}`}
       className={cn(
@@ -141,9 +155,13 @@ export function MessageItem({
         )}
 
         <Markdown
-          text={message.body}
+          text={displayText}
           members={members}
           onMentionClick={(memberId) => updateUi({ memberInfoId: memberId })}
+        />
+        <MessageTranslationStatus
+          messageId={message.id}
+          translation={translation}
         />
 
         {message.state === 'sending' && (

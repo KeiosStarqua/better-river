@@ -8,8 +8,10 @@ import {
 import { cn } from '@better-river/ui/lib/utils'
 import { EmptyState } from '@better-river/ui/components/arc/empty-state/empty-state'
 import { dayKey, formatDateTime, formatTime } from '#/lib/format'
+import { useMessageTranslation } from '#/lib/translation'
 import type { DmMessage, Member } from '#/lib/types'
 import { DateSeparator } from './date-separator'
+import { MessageTranslationStatus } from './message-translation'
 import { useStickyScroll } from './use-sticky-scroll'
 
 const GROUP_WINDOW_MS = 5 * 60_000
@@ -18,6 +20,75 @@ interface DmMessageListProps {
   member: Member
   messages: DmMessage[]
   identityId: string
+}
+
+function DmMessageRow({
+  message,
+  isSelf,
+  grouped,
+}: {
+  message: DmMessage
+  isSelf: boolean
+  grouped: boolean
+}) {
+  const translation = useMessageTranslation(message.body, isSelf)
+  const displayText =
+    translation.enabled && translation.translated && !translation.showOriginal
+      ? translation.translated
+      : message.body
+
+  return (
+    <div
+      ref={translation.observe}
+      data-testid={`dm-message-${message.id}`}
+      className={cn(
+        'flex flex-col px-4',
+        isSelf ? 'items-end' : 'items-start',
+        grouped ? 'mt-0.5' : 'mt-2.5',
+      )}
+    >
+      <div
+        className={cn(
+          'max-w-[78%] rounded-2xl border px-3.5 py-2 text-sm leading-relaxed break-words text-text',
+          isSelf
+            ? 'rounded-br-md border-link/25 bg-accent-soft'
+            : 'rounded-bl-md border-border bg-surface',
+        )}
+      >
+        <p className="whitespace-pre-wrap">{displayText}</p>
+        <MessageTranslationStatus
+          messageId={message.id}
+          translation={translation}
+          testIdPrefix="dm"
+        />
+      </div>
+      <div
+        className={cn(
+          'mt-1 flex items-center gap-1.5 text-[10px] text-text-muted',
+          isSelf ? 'justify-end' : 'justify-start',
+        )}
+      >
+        {message.state === 'sending' && (
+          <span className="inline-flex items-center gap-1">
+            <SpinnerGapIcon className="size-3 animate-spin" aria-hidden="true" />
+            Sending…
+          </span>
+        )}
+        {message.state === 'failed' && (
+          <span className="inline-flex items-center gap-1 text-danger-text">
+            <WarningCircleIcon className="size-3" aria-hidden="true" />
+            Not delivered
+          </span>
+        )}
+        <time
+          dateTime={new Date(message.timestamp).toISOString()}
+          title={formatDateTime(message.timestamp)}
+        >
+          {formatTime(message.timestamp)}
+        </time>
+      </div>
+    </div>
+  )
 }
 
 export function DmMessageList({ member, messages, identityId }: DmMessageListProps) {
@@ -45,51 +116,12 @@ export function DmMessageList({ member, messages, identityId }: DmMessageListPro
       prev.senderId === message.senderId &&
       message.timestamp - prev.timestamp <= GROUP_WINDOW_MS
     rows.push(
-      <div
+      <DmMessageRow
         key={message.id}
-        data-testid={`dm-message-${message.id}`}
-        className={cn(
-          'flex flex-col px-4',
-          isSelf ? 'items-end' : 'items-start',
-          grouped ? 'mt-0.5' : 'mt-2.5',
-        )}
-      >
-        <div
-          className={cn(
-            'max-w-[78%] rounded-2xl border px-3.5 py-2 text-sm leading-relaxed break-words text-text',
-            isSelf
-              ? 'rounded-br-md border-link/25 bg-accent-soft'
-              : 'rounded-bl-md border-border bg-surface',
-          )}
-        >
-          <p className="whitespace-pre-wrap">{message.body}</p>
-        </div>
-        <div
-          className={cn(
-            'mt-1 flex items-center gap-1.5 text-[10px] text-text-muted',
-            isSelf ? 'justify-end' : 'justify-start',
-          )}
-        >
-          {message.state === 'sending' && (
-            <span className="inline-flex items-center gap-1">
-              <SpinnerGapIcon className="size-3 animate-spin" aria-hidden="true" />
-              Sending…
-            </span>
-          )}
-          {message.state === 'failed' && (
-            <span className="inline-flex items-center gap-1 text-danger-text">
-              <WarningCircleIcon className="size-3" aria-hidden="true" />
-              Not delivered
-            </span>
-          )}
-          <time
-            dateTime={new Date(message.timestamp).toISOString()}
-            title={formatDateTime(message.timestamp)}
-          >
-            {formatTime(message.timestamp)}
-          </time>
-        </div>
-      </div>,
+        message={message}
+        isSelf={isSelf}
+        grouped={grouped}
+      />,
     )
     prev = message
   }

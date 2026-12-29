@@ -19,6 +19,7 @@ import {
   type BridgeJoinState,
   type BridgeSnapshot,
 } from '@better-river/client'
+import { translationManager } from './translation'
 import type {
   AdmissionPolicy,
   AppUiState,
@@ -308,6 +309,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
+    translationManager.hydrate()
     let cancelled = false
     initFreenet((snapshot) => {
       if (cancelled) return

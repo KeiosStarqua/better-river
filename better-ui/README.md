@@ -17,7 +17,7 @@ pnpm build:bridge # rebuild only the browser WASM bridge
   - `/dm/$memberId` — direct message threads
   - `/discover` — public room discovery and join
   - `/invites` — pending invitations and invite-code entry
-  - `/settings` — profile, appearance, notifications, privacy, network
+  - `/settings` — profile, appearance, notifications, on-device translation, privacy, network
 - `packages/client` — `@better-river/client` TypeScript SDK: bridge lifecycle (`initFreenet`), node WebSocket endpoint selection, typed `bridgeApi`, shared domain types. `apps/web` imports Freenet access only from here.
 - `packages/bridge` — `@better-river/bridge` Rust → wasm-bindgen package:
   - `src/` — Rust bridge over `river-core` and `freenet-stdlib` (embeds the committed `ui/public/contracts/*.wasm`; never rebuilds them)
