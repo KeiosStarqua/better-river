@@ -3928,7 +3928,7 @@ dependencies = [
  "ed25519-dalek",
  "flate2",
  "freenet-migrate",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "hex",
  "ksni",
  "libc",
