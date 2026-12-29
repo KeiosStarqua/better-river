@@ -20,6 +20,7 @@ import {
   extractInviteCode,
   extractRoomKey,
 } from '#/components/invites/invite-code'
+import { QrScanDialog, qrScanSupported } from '#/components/invites/qr-scan-dialog'
 
 export const Route = createFileRoute('/invites')({
   component: InvitesPage,
@@ -31,6 +32,12 @@ function InvitesPage() {
   const [tab, setTab] = useState<'pending' | 'history'>('pending')
   const [codeInput, setCodeInput] = useState('')
   const [codeError, setCodeError] = useState<string | null>(null)
+  const [scanOpen, setScanOpen] = useState(false)
+  const [canScan, setCanScan] = useState(false)
+
+  useEffect(() => {
+    setCanScan(qrScanSupported())
+  }, [])
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -213,13 +220,31 @@ function InvitesPage() {
                 {codeError}
               </p>
             ) : null}
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2">
+              {canScan ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  data-testid="invite-code-scan-button"
+                  onClick={() => setScanOpen(true)}
+                >
+                  Scan QR code
+                </Button>
+              ) : null}
               <Button type="submit" data-testid="open-invitation-button">
                 Open invitation
                 <ArrowRightIcon />
               </Button>
             </div>
           </form>
+          <QrScanDialog
+            open={scanOpen}
+            onOpenChange={setScanOpen}
+            onCode={(value) => {
+              setCodeInput(value)
+              setCodeError(null)
+            }}
+          />
         </section>
       </div>
     </div>

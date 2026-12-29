@@ -2,8 +2,16 @@ import type { AdmissionPolicy, PrivacyMode, SendState } from '@better-river/clie
 
 export type {
   AdmissionPolicy,
+  BridgeArchivedOffer,
+  BridgeArchivedState,
+  BridgeDmInvite,
+  BridgeIdentity,
+  BridgeIdentityPreview,
+  BridgeMention,
   BridgeRoom,
   BridgeSnapshot,
+  BridgeViewedRoom,
+  BridgeViewedStatus,
   Identity,
   Member,
   MemberPresence,
@@ -25,13 +33,18 @@ export interface DmMessage {
   body: string
   timestamp: number
   state?: SendState
+  kind?: 'text' | 'invite' | 'invite_sent'
+  invite?: import('@better-river/client').BridgeDmInvite | null
 }
 
 export interface DmThread {
+  roomId: string
+  roomName?: string | null
   memberId: string
   messages: DmMessage[]
   unreadCount: number
   lastActivityAt: number
+  archived?: boolean
 }
 
 export interface DiscoverRoom {
@@ -88,6 +101,7 @@ export interface AppUiState {
   switchIdentityOpen: boolean
   receiveInvitation: Invitation | null
   actionsMenuRoomId: string | null
+  inviteViaDmMemberId: string | null
 }
 
 export interface CreateRoomInput {
@@ -96,4 +110,5 @@ export interface CreateRoomInput {
   privacy: PrivacyMode
   admission: AdmissionPolicy
   maxMembers?: number
+  listed?: boolean
 }

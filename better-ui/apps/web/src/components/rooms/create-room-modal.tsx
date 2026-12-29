@@ -45,6 +45,10 @@ function CreateRoomForm({ onClose }: { onClose: () => void }) {
       privacy: values.privacy,
       admission: values.admission,
       maxMembers: values.maxMembers.trim() ? Number(values.maxMembers.trim()) : undefined,
+      listed:
+        values.privacy === 'public' &&
+        values.admission !== 'invite_only' &&
+        values.listed,
     })
     setCreating(false)
     if (!roomId) return

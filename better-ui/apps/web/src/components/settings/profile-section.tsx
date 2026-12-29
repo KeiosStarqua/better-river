@@ -27,9 +27,9 @@ export function ProfileSection() {
       return
     }
     setError(null)
-    const err = await store.renameIdentity(value)
-    if (err) {
-      setError(err)
+    const ok = await store.renameIdentity(value)
+    if (!ok) {
+      setError('Could not update display name. Check the name and try again.')
       return
     }
     setDisplayName(value)

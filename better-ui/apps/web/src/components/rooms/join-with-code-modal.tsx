@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import {
@@ -19,6 +19,7 @@ import {
   extractInviteCode,
   extractRoomKey,
 } from '#/components/invites/invite-code'
+import { QrScanDialog, qrScanSupported } from '#/components/invites/qr-scan-dialog'
 
 function JoinCodeForm({ onClose }: { onClose: () => void }) {
   const store = useAppStore()
@@ -26,6 +27,12 @@ function JoinCodeForm({ onClose }: { onClose: () => void }) {
   const [code, setCode] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [joining, setJoining] = useState(false)
+  const [scanOpen, setScanOpen] = useState(false)
+  const [canScan, setCanScan] = useState(false)
+
+  useEffect(() => {
+    setCanScan(qrScanSupported())
+  }, [])
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -60,7 +67,20 @@ function JoinCodeForm({ onClose }: { onClose: () => void }) {
   return (
     <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="join-code-input">Invite code, link, or room ID</Label>
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="join-code-input">Invite code, link, or room ID</Label>
+          {canScan ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              data-testid="join-code-scan-button"
+              onClick={() => setScanOpen(true)}
+            >
+              Scan QR code
+            </Button>
+          ) : null}
+        </div>
         <Textarea
           id="join-code-input"
           value={code}
@@ -97,6 +117,14 @@ function JoinCodeForm({ onClose }: { onClose: () => void }) {
           {joining ? 'Joining…' : 'Continue'}
         </Button>
       </DialogFooter>
+      <QrScanDialog
+        open={scanOpen}
+        onOpenChange={setScanOpen}
+        onCode={(value) => {
+          setCode(value)
+          if (error) setError(null)
+        }}
+      />
     </form>
   )
 }

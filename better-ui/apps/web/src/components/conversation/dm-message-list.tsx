@@ -10,6 +10,7 @@ import { EmptyState } from '@better-river/ui/components/arc/empty-state/empty-st
 import { dayKey, formatDateTime, formatTime } from '#/lib/format'
 import { useMessageTranslation } from '#/lib/translation'
 import type { DmMessage, Member } from '#/lib/types'
+import { DmInviteCard } from './dm-invite-card'
 import { DateSeparator } from './date-separator'
 import { MessageTranslationStatus } from './message-translation'
 import { useStickyScroll } from './use-sticky-scroll'
@@ -36,6 +37,34 @@ function DmMessageRow({
     translation.enabled && translation.translated && !translation.showOriginal
       ? translation.translated
       : message.body
+
+  if (message.kind === 'invite' || message.kind === 'invite_sent') {
+    return (
+      <div
+        data-testid={`dm-message-${message.id}`}
+        className={cn(
+          'flex flex-col px-4',
+          isSelf ? 'items-end' : 'items-start',
+          grouped ? 'mt-0.5' : 'mt-2.5',
+        )}
+      >
+        <DmInviteCard message={message} />
+        <div
+          className={cn(
+            'mt-1 flex items-center gap-1.5 text-[10px] text-text-muted',
+            isSelf ? 'justify-end' : 'justify-start',
+          )}
+        >
+          <time
+            dateTime={new Date(message.timestamp).toISOString()}
+            title={formatDateTime(message.timestamp)}
+          >
+            {formatTime(message.timestamp)}
+          </time>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div

@@ -1,12 +1,23 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { BellIcon } from '@phosphor-icons/react'
 import { Button } from '@better-river/ui/components/button'
 import { Label } from '@better-river/ui/components/label'
 import { Switch } from '@better-river/ui/components/switch'
 import { toast } from 'sonner'
+import {
+  currentPermissionState,
+  loadNotificationSettings,
+  permissionNoticeText,
+  requestNotificationPermission,
+  saveNotificationSettings,
+  showDesktopNotification,
+  subscribeNotificationStatus,
+  type NotificationPermissionState,
+  type NotificationSettings,
+} from '#/lib/notifications'
 import { SectionCard } from './section-card'
 
-type NotificationKey = 'mentions' | 'directMessages' | 'roomInvites' | 'desktop'
+type NotificationKey = keyof NotificationSettings
 
 const NOTIFICATION_OPTIONS: {
   key: NotificationKey
@@ -36,12 +47,37 @@ const NOTIFICATION_OPTIONS: {
 ]
 
 export function NotificationsSection() {
-  const [prefs, setPrefs] = useState<Record<NotificationKey, boolean>>({
-    mentions: true,
-    directMessages: true,
-    roomInvites: true,
-    desktop: false,
-  })
+  const [prefs, setPrefs] = useState<NotificationSettings>(() =>
+    loadNotificationSettings(),
+  )
+  const [permission, setPermission] = useState<NotificationPermissionState>(() =>
+    currentPermissionState(),
+  )
+
+  useEffect(() => {
+    setPermission(currentPermissionState())
+    return subscribeNotificationStatus(setPermission)
+  }, [])
+
+  const update = (key: NotificationKey, checked: boolean) => {
+    setPrefs((prev) => {
+      const next = { ...prev, [key]: checked }
+      saveNotificationSettings(next)
+      if (key === 'desktop' && checked) {
+        void requestNotificationPermission().then((status) => {
+          if (status !== 'granted') {
+            toast('Notifications still need permission in this browser.')
+          }
+        })
+      }
+      return next
+    })
+  }
+
+  const canAskAgain =
+    permission !== 'granted' &&
+    permission !== 'denied' &&
+    permission !== 'unsupported'
 
   return (
     <SectionCard
@@ -69,9 +105,7 @@ export function NotificationsSection() {
               <Switch
                 id={id}
                 checked={prefs[option.key]}
-                onCheckedChange={(checked) =>
-                  setPrefs((prev) => ({ ...prev, [option.key]: checked }))
-                }
+                onCheckedChange={(checked) => update(option.key, checked)}
                 data-testid={`settings-notification-${option.key}`}
               />
             </div>
@@ -79,16 +113,55 @@ export function NotificationsSection() {
         })}
       </div>
 
+      <div className="rounded-lg border border-border bg-surface/30 px-3 py-2.5">
+        <p className="text-xs text-text-muted" data-testid="settings-notification-permission">
+          {permissionNoticeText(permission)}
+        </p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {canAskAgain ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="settings-notification-enable"
+              onClick={() => void requestNotificationPermission()}
+            >
+              Enable notifications
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="settings-notification-test"
+            onClick={() => {
+              showDesktopNotification({
+                title: 'Better River',
+                body: 'If you see this, notifications are working!',
+                tag: 'test',
+              })
+              if (permission !== 'granted') {
+                toast('Enable desktop notifications first.')
+              }
+            }}
+          >
+            Send test notification
+          </Button>
+        </div>
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-md text-xs text-text-muted">
-          These notification preferences are stored in this browser for the mock
-          client.
+          These notification preferences are stored in this browser.
         </p>
         <Button
           type="button"
           variant="outline"
           data-testid="settings-notifications-save"
-          onClick={() => toast.success('Notification preferences saved')}
+          onClick={() => {
+            saveNotificationSettings(prefs)
+            toast.success('Notification preferences saved')
+          }}
         >
           Save preferences
         </Button>

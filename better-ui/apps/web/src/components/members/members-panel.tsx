@@ -14,6 +14,7 @@ import { Button } from '@better-river/ui/components/button'
 import { Input } from '@better-river/ui/components/input'
 import { cn } from '@better-river/ui/lib/utils'
 import { compactNumber } from '#/lib/format'
+import { IMPERSONATION_WARNING_GLYPH, warningForMember } from '#/lib/confusable'
 import { useAppStore } from '#/lib/store'
 import type { Member } from '#/lib/types'
 import { MemberAvatar } from './member-avatar'
@@ -33,10 +34,11 @@ function sortMembers(members: Member[]): Member[] {
   })
 }
 
-function MemberRow({ member }: { member: Member }) {
+function MemberRow({ member, allMembers }: { member: Member; allMembers: Member[] }) {
   const store = useAppStore()
   const isSelf = member.isSelf || member.id === store.identity.id
   const isBanned = Boolean(member.isBanned)
+  const warning = warningForMember(member, allMembers)
 
   return (
     <div className="group relative flex items-center gap-1 pr-1">
@@ -72,6 +74,35 @@ function MemberRow({ member }: { member: Member }) {
                 aria-label="Owner"
               />
             ) : null}
+            {member.isDeputy ? (
+              <span
+                className="shrink-0 rounded-full border border-border bg-surface px-1.5 py-px text-[10px] font-medium text-text-secondary"
+                title="Deputy"
+                data-testid={`member-deputy-${member.id}`}
+              >
+                Deputy
+              </span>
+            ) : null}
+            {member.isNewcomer ? (
+              <span
+                className="shrink-0 rounded-full bg-warning-bg px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-warning-text"
+                title="New member: joined without an invitation, so they're limited until a member sponsors them."
+                data-testid={`member-new-${member.id}`}
+              >
+                new
+              </span>
+            ) : null}
+            {warning ? (
+              <span
+                role="img"
+                title={warning.tooltip}
+                aria-label={warning.tooltip}
+                data-testid={`member-impersonation-${member.id}`}
+                className="shrink-0 text-xs text-warning-text"
+              >
+                {IMPERSONATION_WARNING_GLYPH}
+              </span>
+            ) : null}
             {isSelf ? (
               <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-link">
                 you
@@ -83,6 +114,17 @@ function MemberRow({ member }: { member: Member }) {
           </span>
         </span>
       </button>
+      {!isSelf && !isBanned && member.isNewcomer ? (
+        <button
+          type="button"
+          onClick={() => void store.sponsorNewcomer(member.id)}
+          className="inline-flex h-7 shrink-0 items-center rounded-lg border border-border px-2 text-[11px] font-medium text-text transition hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          data-testid={`member-sponsor-${member.id}`}
+          title={`Sponsor ${member.displayName} as a full member`}
+        >
+          Sponsor
+        </button>
+      ) : null}
       {!isSelf && !isBanned ? (
         <Link
           to="/dm/$memberId"
@@ -102,11 +144,11 @@ function MemberRow({ member }: { member: Member }) {
   )
 }
 
-function MemberRows({ members }: { members: Member[] }) {
+function MemberRows({ members, allMembers }: { members: Member[]; allMembers: Member[] }) {
   return (
     <div className="space-y-0.5">
       {members.map((member) => (
-        <MemberRow key={member.id} member={member} />
+        <MemberRow key={member.id} member={member} allMembers={allMembers} />
       ))}
     </div>
   )
@@ -221,6 +263,7 @@ export function MembersPanel() {
                   members={sortMembers(
                     roomMembers.filter((member) => !member.isBanned),
                   )}
+                  allMembers={roomMembers}
                 />
               )}
             </section>
@@ -319,13 +362,15 @@ export function MembersPanel() {
           </div>
         ) : (
           <>
-            {activeMembers.length > 0 ? <MemberRows members={activeMembers} /> : null}
+            {activeMembers.length > 0 ? (
+              <MemberRows members={activeMembers} allMembers={roomMembers} />
+            ) : null}
             {bannedMembers.length > 0 ? (
               <section aria-label="Banned members" className="mt-3">
                 <h3 className="px-2 pb-1 text-xs font-semibold uppercase tracking-wide text-text-muted">
                   Banned ({bannedMembers.length})
                 </h3>
-                <MemberRows members={bannedMembers} />
+                <MemberRows members={bannedMembers} allMembers={roomMembers} />
               </section>
             ) : null}
           </>

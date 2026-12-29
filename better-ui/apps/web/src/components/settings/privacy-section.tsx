@@ -37,14 +37,11 @@ export function PrivacySection() {
   const store = useAppStore()
 
   const handleExport = async () => {
-    try {
-      const token = await store.exportIdentity()
-      const ok = await copyToClipboard(token)
-      if (ok) toast.success('Identity token copied to clipboard')
-      else toast.error('Could not copy identity token')
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not export identity')
-    }
+    const token = await store.exportIdentity()
+    if (!token) return
+    const ok = await copyToClipboard(token)
+    if (ok) toast.success('Identity copied to clipboard')
+    else toast.error('Could not copy identity')
   }
 
   return (
