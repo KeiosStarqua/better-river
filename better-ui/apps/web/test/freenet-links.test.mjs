@@ -216,6 +216,46 @@ test('gateway URL whose path carries a DID is beautified and keeps its link', ()
   assert.equal(labelContradictsDestination(label, undefined, SAMPLE_ID), false)
 })
 
+test('gateway URL whose fragment carries a route contract id is beautified and keeps its link', () => {
+  const site = 'AqiX61ZEVgTVWudkbTqDv8w57vsQ24ZhjytEGVwzas7A'
+  const post = '5FQrs6Fpb6yAUukYp7uAK6GkQT7owbzmRwnpP5AA5aEw'
+  const url = `http://127.0.0.1:7509/v1/contract/web/${site}/#/h/${post}/the-elf-mage`
+  const resolved = resolveAnchor({
+    href: url,
+    labelText: url,
+    hasLabelMarkup: false,
+    behindGateway: true,
+  })
+  assert.equal(
+    resolved?.href,
+    `/v1/contract/web/${site}/#/h/${post}/the-elf-mage`,
+  )
+  assert.equal(
+    resolved?.label,
+    `freenet:${site.slice(0, 8)}/#/h/${post}/the-elf-mage`,
+  )
+  const label = resolved?.label
+  assert.ok(
+    resolveAnchor({
+      href: url,
+      labelText: label,
+      hasLabelMarkup: false,
+      behindGateway: true,
+    }),
+    label,
+  )
+  assert.equal(labelContradictsDestination(label, undefined, site), false)
+  assert.equal(
+    resolveAnchor({
+      href: `/v1/contract/web/${SAMPLE_ID}/#/h/${post}/x`,
+      labelText: `freenet:${RIVER_ID.slice(0, 8)}/#/h/${post}/x`,
+      hasLabelMarkup: false,
+      behindGateway: true,
+    }),
+    null,
+  )
+})
+
 test('labels naming a different contract are unlinked', () => {
   const hidden = `http://x.example/v1/contract/web/${SAMPLE_ID}/`
   for (const label of [

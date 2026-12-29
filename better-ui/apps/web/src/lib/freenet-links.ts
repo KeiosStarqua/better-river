@@ -246,6 +246,17 @@ function maskDidIds(text: string): string {
   )
 }
 
+// A contract id in an app route's fragment (`/#/h/<id>/slug`) is a path
+// parameter of the destination webapp, not a second contract named by it.
+function maskFragmentRouteIds(text: string): string {
+  const hash = text.indexOf('#')
+  if (hash < 0) return text
+  const tail = text.slice(hash + 1).replace(/[1-9A-HJ-NP-Za-km-z]+/g, (run) =>
+    isValidContractId(run) ? ' '.repeat(run.length) : run,
+  )
+  return text.slice(0, hash + 1) + tail
+}
+
 function suffixNamesAContract(suffix: string): boolean {
   let seen = ''
   let i = 0
@@ -259,7 +270,7 @@ function suffixNamesAContract(suffix: string): boolean {
       i += 1
     }
   }
-  return maskDidIds(seen)
+  return maskDidIds(maskFragmentRouteIds(seen))
     .split(/[^1-9A-HJ-NP-Za-km-z]+/)
     .some((run) => isValidContractId(run))
 }
@@ -462,7 +473,8 @@ function afterFreenetMarker(text: string, start: number): boolean {
 }
 
 function labelRuns(inner: string): Array<[string, boolean]> {
-  const text = maskDidIds(labelSeenText(inner))
+  const seen = maskDidIds(labelSeenText(inner))
+  const text = /^freenet:/i.test(seen) ? maskFragmentRouteIds(seen) : seen
   const runs: Array<[string, boolean]> = []
   const inRun = (c: string) =>
     c === JOINED || /^[A-Za-z0-9]$/.test(c)
