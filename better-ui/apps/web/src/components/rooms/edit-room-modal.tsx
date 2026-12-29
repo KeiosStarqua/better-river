@@ -28,6 +28,7 @@ function roomToForm(room: Room): RoomFormValues {
     privacy: room.privacy,
     admission: room.admission,
     maxMembers: room.maxMembers ? String(room.maxMembers) : '',
+    listed: Boolean(room.listed),
   }
 }
 
@@ -53,6 +54,10 @@ function EditRoomForm({ room, onClose }: { room: Room; onClose: () => void }) {
       privacy: values.privacy,
       admission: values.admission,
       maxMembers: values.maxMembers.trim() ? Number(values.maxMembers.trim()) : undefined,
+      listed:
+        values.privacy === 'public' &&
+        values.admission !== 'invite_only' &&
+        values.listed,
     })
     if (!ok) return
     toast.success('Room details updated')

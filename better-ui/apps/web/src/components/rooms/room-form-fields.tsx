@@ -12,6 +12,7 @@ export interface RoomFormValues {
   privacy: PrivacyMode
   admission: AdmissionPolicy
   maxMembers: string
+  listed: boolean
 }
 
 export interface RoomFormErrors {
@@ -26,6 +27,7 @@ export const EMPTY_ROOM_FORM: RoomFormValues = {
   privacy: 'public',
   admission: 'open',
   maxMembers: '',
+  listed: false,
 }
 
 export function validateRoomForm(values: RoomFormValues): RoomFormErrors {
@@ -189,6 +191,30 @@ export function RoomFormFields({
           onChange={(admission) => onChange({ admission })}
         />
       </div>
+
+      {values.privacy === 'public' && values.admission !== 'invite_only' ? (
+        <label className="flex items-start gap-2.5 rounded-lg border border-border bg-surface/30 px-3 py-2.5">
+          <input
+            type="checkbox"
+            checked={values.listed}
+            onChange={(event) => onChange({ listed: event.target.checked })}
+            className="mt-0.5 size-4 accent-[var(--ring)]"
+            data-testid={`${idPrefix}-list-in-discover-checkbox`}
+          />
+          <span className="min-w-0">
+            <span className="block text-sm font-medium text-text">
+              List in Discover
+            </span>
+            <span
+              className="mt-0.5 block text-xs text-text-muted"
+              data-testid={`${idPrefix}-list-in-discover-note`}
+            >
+              Once enabled, sharing the room link in River Lobby or another
+              listed room lets Atlas pick it up.
+            </span>
+          </span>
+        </label>
+      ) : null}
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={maxId}>

@@ -1,9 +1,11 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
   ChatCircleIcon,
   CopyIcon,
   CrownIcon,
+  ShieldCheckIcon,
+  UserPlusIcon,
   WarningCircleIcon,
 } from '@phosphor-icons/react'
 import { StatusDot } from '@better-river/ui/components/arc/status-dot/status-dot'
@@ -26,6 +28,8 @@ import { MemberAvatar } from './member-avatar'
 export function MemberInfoModal() {
   const store = useAppStore()
   const memberId = store.ui.memberInfoId
+  const [confirmBan, setConfirmBan] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
 
   const member = useMemo<Member | null>(() => {
     if (!memberId) return null
@@ -48,15 +52,62 @@ export function MemberInfoModal() {
     return null
   }, [memberId, store.identity, store.membersByRoom])
 
+  const roomMembers = store.activeRoomId
+    ? store.membersByRoom[store.activeRoomId] ?? []
+    : []
+
+  const inviter = useMemo(() => {
+    if (!member?.invitedById) return null
+    return roomMembers.find((item) => item.id === member.invitedById) ?? null
+  }, [member, roomMembers])
+
   if (!member) return null
 
   const isSelf = member.isSelf || member.id === store.identity.id
-  const close = () => store.updateUi({ memberInfoId: null })
+  const close = () => {
+    setConfirmBan(false)
+    store.updateUi({ memberInfoId: null })
+  }
+
+  const canModerate =
+    store.identity.isOwner ||
+    roomMembers.some((item) => item.invitedById === store.identity.id)
 
   const handleCopyHandle = async () => {
     const ok = await copyToClipboard(`@${member.shortHandle}`)
     if (ok) toast.success('Handle copied to clipboard')
     else toast.error('Could not copy handle')
+  }
+
+  const handleBan = async () => {
+    setBusy('ban')
+    const ok = await store.banMember(member.id)
+    setBusy(null)
+    if (ok) {
+      toast.success(`Banned ${member.displayName}`)
+      close()
+    }
+  }
+
+  const handleDeputy = async () => {
+    const add = !member.isDeputy
+    setBusy('deputy')
+    const ok = await store.setDeputy(member.id, add)
+    setBusy(null)
+    if (ok) {
+      toast.success(add ? 'Deputy appointed' : 'Deputy revoked')
+      close()
+    }
+  }
+
+  const handleSponsor = async () => {
+    setBusy('sponsor')
+    const ok = await store.sponsorNewcomer(member.id)
+    setBusy(null)
+    if (ok) {
+      toast.success(`Sponsored ${member.displayName}`)
+      close()
+    }
   }
 
   return (
@@ -85,6 +136,15 @@ export function MemberInfoModal() {
                   Owner
                 </span>
               ) : null}
+              {member.isDeputy ? (
+                <span
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] font-medium text-text-secondary"
+                  data-testid="member-info-deputy-badge"
+                >
+                  <ShieldCheckIcon className="size-3" aria-hidden="true" />
+                  Deputy
+                </span>
+              ) : null}
               {isSelf ? (
                 <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-link">
                   You
@@ -108,6 +168,16 @@ export function MemberInfoModal() {
           </Alert>
         ) : null}
 
+        {member.isNewcomer ? (
+          <Alert data-testid="member-newcomer-alert">
+            <AlertTitle>New member</AlertTitle>
+            <AlertDescription>
+              Joined without an invitation, so they're limited until a member
+              sponsors them.
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
         {member.bio ? (
           <p className="rounded-lg border border-border bg-surface/50 px-3 py-2.5 text-sm leading-relaxed text-text-secondary">
             {member.bio}
@@ -121,6 +191,14 @@ export function MemberInfoModal() {
               @{member.shortHandle}
             </dd>
           </div>
+          {inviter ? (
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-text-muted">Invited by</dt>
+              <dd className="min-w-0 truncate text-right text-text-secondary">
+                {inviter.id === store.identity.id ? 'You' : inviter.displayName}
+              </dd>
+            </div>
+          ) : null}
           {member.joinedAt > 0 ? (
             <div className="flex items-center justify-between gap-3">
               <dt className="text-text-muted">Member since</dt>
@@ -130,6 +208,83 @@ export function MemberInfoModal() {
             </div>
           ) : null}
         </dl>
+
+        {member.isNewcomer && !isSelf ? (
+          <Button
+            type="button"
+            className="gap-1.5"
+            disabled={busy !== null}
+            data-testid="member-info-sponsor-button"
+            onClick={() => void handleSponsor()}
+          >
+            <UserPlusIcon className="size-4" aria-hidden="true" />
+            Sponsor as full member
+          </Button>
+        ) : null}
+
+        {!isSelf && !member.isOwner && canModerate ? (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="gap-1.5"
+              disabled={busy !== null}
+              data-testid={
+                member.isDeputy
+                  ? 'member-info-revoke-deputy-button'
+                  : 'member-info-deputize-button'
+              }
+              onClick={() => void handleDeputy()}
+            >
+              <ShieldCheckIcon className="size-4" aria-hidden="true" />
+              {member.isDeputy ? 'Revoke deputy' : 'Deputize'}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              className="gap-1.5"
+              disabled={busy !== null}
+              data-testid="member-info-ban-button"
+              onClick={() => setConfirmBan(true)}
+            >
+              Ban member
+            </Button>
+          </div>
+        ) : null}
+
+        {confirmBan ? (
+          <div
+            className="space-y-2 rounded-lg border border-danger/40 bg-danger/5 p-3 text-sm"
+            data-testid="confirm-ban-panel"
+          >
+            <p className="text-text">
+              Ban <span className="font-semibold">{member.displayName}</span>?
+              This cannot be undone from the UI.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy !== null}
+                data-testid="confirm-ban-cancel"
+                onClick={() => setConfirmBan(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={busy !== null}
+                data-testid="confirm-ban-confirm"
+                onClick={() => void handleBan()}
+              >
+                Yes, ban
+              </Button>
+            </div>
+          </div>
+        ) : null}
 
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button

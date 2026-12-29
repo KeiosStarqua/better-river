@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import {
   CopyIcon,
   PlusIcon,
   UploadSimpleIcon,
   UsersIcon,
+  WarningCircleIcon,
 } from '@phosphor-icons/react'
 import { Badge } from '@better-river/ui/components/badge'
 import { Button } from '@better-river/ui/components/button'
@@ -20,23 +21,14 @@ import { Separator } from '@better-river/ui/components/separator'
 import { Textarea } from '@better-river/ui/components/textarea'
 import { cn } from '@better-river/ui/lib/utils'
 import { useAppStore } from '#/lib/store'
+import type { BridgeIdentityPreview } from '#/lib/types'
 import { toast } from 'sonner'
 import { copyToClipboard } from './clipboard'
 import { MemberAvatar } from './member-avatar'
 
-function parseIdentity(raw: string): { displayName: string } | null {
-  try {
-    const data: unknown = JSON.parse(raw)
-    if (data && typeof data === 'object' && !Array.isArray(data)) {
-      const displayName = (data as { displayName?: unknown }).displayName
-      if (typeof displayName === 'string' && displayName.trim().length > 0) {
-        return { displayName: displayName.trim() }
-      }
-    }
-  } catch {
-    return null
-  }
-  return null
+function parseTokenError(err: unknown): string {
+  if (err instanceof Error) return err.message
+  return String(err)
 }
 
 export function SwitchIdentityModal() {
@@ -49,6 +41,13 @@ export function SwitchIdentityModal() {
   const [newNameError, setNewNameError] = useState<string | null>(null)
   const [importRaw, setImportRaw] = useState('')
   const [importError, setImportError] = useState<string | null>(null)
+  const [exportToken, setExportToken] = useState<string | null>(null)
+  const [exportError, setExportError] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [pendingImport, setPendingImport] = useState<{
+    token: string
+    preview: BridgeIdentityPreview
+  } | null>(null)
 
   useEffect(() => {
     setRenameValue(store.identity.displayName)
@@ -60,36 +59,43 @@ export function SwitchIdentityModal() {
       setRenameError(null)
       setNewNameError(null)
       setImportError(null)
+      setPendingImport(null)
+      setBusy(null)
+      return
     }
-  }, [open])
-
-  const exportToken = useMemo(
-    () =>
-      JSON.stringify(
-        {
-          displayName: store.identity.displayName,
-          shortHandle: store.identity.shortHandle,
-          avatarHue: store.identity.avatarHue,
-        },
-        null,
-        2,
-      ),
-    [
-      store.identity.displayName,
-      store.identity.shortHandle,
-      store.identity.avatarHue,
-    ],
-  )
+    let cancelled = false
+    setExportToken(null)
+    setExportError(null)
+    void store
+      .exportIdentity()
+      .then((token) => {
+        if (cancelled) return
+        if (token) setExportToken(token)
+        else setExportError('Could not export this identity right now.')
+      })
+      .catch((err) => {
+        if (cancelled) return
+        setExportError(parseTokenError(err))
+      })
+    return () => {
+      cancelled = true
+    }
+    // Export once per open + current identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, store.identity.id])
 
   const close = () => store.updateUi({ switchIdentityOpen: false })
 
-  const handleSwitch = (identityId: string, displayName: string) => {
-    store.switchIdentity(identityId)
+  const handleSwitch = async (identityId: string, displayName: string) => {
+    setBusy(identityId)
+    const ok = await store.switchIdentity(identityId)
+    setBusy(null)
+    if (!ok) return
     toast.success(`Switched to ${displayName}`)
     close()
   }
 
-  const handleRename = (event: FormEvent) => {
+  const handleRename = async (event: FormEvent) => {
     event.preventDefault()
     const value = renameValue.trim()
     if (!value) {
@@ -97,40 +103,71 @@ export function SwitchIdentityModal() {
       return
     }
     setRenameError(null)
-    store.renameIdentity(value)
+    setBusy('rename')
+    const ok = await store.renameIdentity(value)
+    setBusy(null)
+    if (!ok) {
+      setRenameError('Could not rename this identity.')
+      return
+    }
     setRenameValue(value)
     toast.success('Display name updated')
   }
 
-  const handleCreate = (event: FormEvent) => {
+  const handleCreate = async (event: FormEvent) => {
     event.preventDefault()
     const value = newName.trim()
-    if (!value) {
-      setNewNameError('Enter a display name.')
+    setNewNameError(null)
+    setBusy('create')
+    const created = await store.createIdentity(value || undefined)
+    setBusy(null)
+    if (!created) {
+      setNewNameError('Could not create a new identity in this room.')
       return
     }
-    setNewNameError(null)
-    store.createIdentity(value)
     setNewName('')
-    toast.success(`Created identity ${value}`)
+    toast.success(`Created identity ${created}`)
   }
 
   const handleCopyExport = async () => {
+    if (!exportToken) return
     const ok = await copyToClipboard(exportToken)
     if (ok) toast.success('Copied to clipboard')
     else toast.error('Could not copy to clipboard')
   }
 
-  const handleImport = () => {
-    const parsed = parseIdentity(importRaw)
-    if (!parsed) {
-      setImportError('Invalid identity file.')
+  const finishImport = async (token: string) => {
+    setBusy('import')
+    const roomId = await store.importIdentity(token)
+    setBusy(null)
+    if (!roomId) {
+      setImportError('Could not import this identity.')
       return
     }
-    setImportError(null)
-    store.createIdentity(parsed.displayName)
+    setPendingImport(null)
     setImportRaw('')
     toast.success('Identity imported')
+    close()
+  }
+
+  const handleImport = async () => {
+    setImportError(null)
+    if (!importRaw.trim()) {
+      setImportError('Paste an identity token.')
+      return
+    }
+    let preview: BridgeIdentityPreview
+    try {
+      preview = await store.previewIdentityToken(importRaw)
+    } catch (err) {
+      setImportError(parseTokenError(err))
+      return
+    }
+    if (store.rooms.some((room) => room.id === preview.roomId)) {
+      setPendingImport({ token: importRaw, preview })
+      return
+    }
+    await finishImport(importRaw)
   }
 
   return (
@@ -147,8 +184,8 @@ export function SwitchIdentityModal() {
         <DialogHeader>
           <DialogTitle>Switch identity</DialogTitle>
           <DialogDescription>
-            Switch between identities, rename the current one, or move an
-            identity between devices.
+            Switch between identities in this room, rename the current one, or
+            back up and move an identity between devices.
           </DialogDescription>
         </DialogHeader>
 
@@ -162,7 +199,7 @@ export function SwitchIdentityModal() {
           </h3>
           <div className="space-y-1.5">
             {store.identities.map((identity) => {
-              const current = identity.id === store.identity.id
+              const current = identity.isCurrent || identity.id === store.identity.id
               return (
                 <div
                   key={identity.id}
@@ -180,7 +217,7 @@ export function SwitchIdentityModal() {
                     size="md"
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="flex items-center gap-1.5 text-sm font-medium text-text">
+                    <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-text">
                       <span className="truncate">{identity.displayName}</span>
                       {current ? (
                         <Badge
@@ -188,6 +225,15 @@ export function SwitchIdentityModal() {
                           className="h-4 shrink-0 px-1.5 text-[10px]"
                         >
                           Current
+                        </Badge>
+                      ) : null}
+                      {!identity.isMember ? (
+                        <Badge
+                          variant="outline"
+                          className="h-4 shrink-0 px-1.5 text-[10px] text-warning-text"
+                          data-testid={`identity-not-member-${identity.id}`}
+                        >
+                          Not in room
                         </Badge>
                       ) : null}
                     </p>
@@ -199,8 +245,11 @@ export function SwitchIdentityModal() {
                     <Button
                       variant="outline"
                       size="sm"
+                      disabled={busy !== null}
                       data-testid={`switch-identity-${identity.id}`}
-                      onClick={() => handleSwitch(identity.id, identity.displayName)}
+                      onClick={() =>
+                        void handleSwitch(identity.id, identity.displayName)
+                      }
                     >
                       Switch
                     </Button>
@@ -238,6 +287,7 @@ export function SwitchIdentityModal() {
             />
             <Button
               type="submit"
+              disabled={busy !== null}
               data-testid="rename-identity-save"
               className="sm:shrink-0"
             >
@@ -265,7 +315,7 @@ export function SwitchIdentityModal() {
             htmlFor="new-identity-name-input"
             className="text-xs font-medium text-text-muted"
           >
-            Display name
+            Display name (optional)
           </Label>
           <div className="flex flex-col gap-2 sm:flex-row">
             <Input
@@ -275,7 +325,7 @@ export function SwitchIdentityModal() {
                 setNewName(event.target.value)
                 if (newNameError) setNewNameError(null)
               }}
-              placeholder="e.g. Work account"
+              placeholder="Leave blank for a generated name"
               aria-invalid={newNameError ? true : undefined}
               aria-describedby={newNameError ? 'new-identity-error' : undefined}
               data-testid="new-identity-name-input"
@@ -284,6 +334,7 @@ export function SwitchIdentityModal() {
             <Button
               type="submit"
               variant="secondary"
+              disabled={busy !== null}
               className="gap-1.5 sm:shrink-0"
               data-testid="create-identity-button"
             >
@@ -300,6 +351,10 @@ export function SwitchIdentityModal() {
               {newNameError}
             </p>
           ) : null}
+          <p className="text-xs text-text-muted">
+            Creates a fresh key invited by your current identity and switches to
+            it. You can switch back afterwards.
+          </p>
         </form>
 
         <Separator />
@@ -312,7 +367,7 @@ export function SwitchIdentityModal() {
             id="export-import-heading"
             className="text-xs font-semibold uppercase tracking-wide text-text-muted"
           >
-            Export / Import identity
+            Back up / Import identity
           </h3>
 
           <div className="space-y-1.5">
@@ -327,6 +382,7 @@ export function SwitchIdentityModal() {
                 type="button"
                 variant="outline"
                 size="sm"
+                disabled={!exportToken}
                 className="gap-1.5"
                 data-testid="export-identity-copy"
                 onClick={handleCopyExport}
@@ -335,14 +391,36 @@ export function SwitchIdentityModal() {
                 Copy
               </Button>
             </div>
-            <Textarea
-              id="export-identity-token"
-              readOnly
-              value={exportToken}
-              rows={4}
-              data-testid="export-identity-token"
-              className="min-h-0 resize-none font-mono text-xs"
-            />
+            {exportToken ? (
+              <>
+                <p
+                  className="flex gap-2 rounded-lg border border-border bg-warning-bg px-3 py-2 text-xs text-warning-text"
+                  data-testid="export-identity-explainer"
+                >
+                  <WarningCircleIcon
+                    className="mt-0.5 size-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
+                  This token contains your private key. Treat it like a password
+                  and do not share it publicly.
+                </p>
+                <Textarea
+                  id="export-identity-token"
+                  readOnly
+                  value={exportToken}
+                  rows={4}
+                  data-testid="export-identity-token"
+                  className="min-h-0 resize-none font-mono text-xs"
+                />
+              </>
+            ) : (
+              <p
+                className="rounded-lg border border-border bg-surface/40 px-3 py-2 text-xs text-text-muted"
+                data-testid={exportError ? 'export-identity-refused' : undefined}
+              >
+                {exportError ?? 'Generating export token…'}
+              </p>
+            )}
           </div>
 
           <div className="space-y-1.5">
@@ -358,8 +436,9 @@ export function SwitchIdentityModal() {
               onChange={(event) => {
                 setImportRaw(event.target.value)
                 if (importError) setImportError(null)
+                if (pendingImport) setPendingImport(null)
               }}
-              placeholder='{"displayName":"Your name"}'
+              placeholder="Paste an identity token"
               rows={3}
               data-testid="import-identity-input"
               aria-invalid={importError ? true : undefined}
@@ -371,29 +450,66 @@ export function SwitchIdentityModal() {
                 id="import-identity-error"
                 role="alert"
                 className="text-xs text-danger-text"
+                data-testid="import-identity-error"
               >
                 {importError}
               </p>
             ) : null}
-            <div className="flex justify-end">
-              <Button
-                type="button"
-                variant="outline"
-                className="gap-1.5"
-                data-testid="import-identity-button"
-                onClick={handleImport}
+            {pendingImport ? (
+              <div
+                className="space-y-2 rounded-lg border border-border bg-surface/40 p-3 text-xs"
+                data-testid="import-identity-confirm"
               >
-                <UploadSimpleIcon className="size-4" aria-hidden="true" />
-                Import identity
-              </Button>
-            </div>
+                <p className="text-text">
+                  This token replaces the identity stored for{' '}
+                  <span className="font-medium">
+                    {pendingImport.preview.roomName ??
+                      pendingImport.preview.roomId}
+                  </span>{' '}
+                  with{' '}
+                  <span className="font-medium">
+                    {pendingImport.preview.displayName}
+                  </span>
+                  . Your current identity is saved first so you can switch back.
+                </p>
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={busy !== null}
+                    data-testid="import-identity-cancel"
+                    onClick={() => setPendingImport(null)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={busy !== null}
+                    data-testid="import-identity-replace"
+                    onClick={() => void finishImport(pendingImport.token)}
+                  >
+                    Replace identity
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="gap-1.5"
+                  disabled={busy !== null}
+                  data-testid="import-identity-button"
+                  onClick={() => void handleImport()}
+                >
+                  <UploadSimpleIcon className="size-4" aria-hidden="true" />
+                  Import identity
+                </Button>
+              </div>
+            )}
           </div>
-
-          <p className="text-xs text-text-muted">
-            The exported token only carries your public profile in this mock
-            client. Importing a token creates and switches to a new identity on
-            this device.
-          </p>
         </section>
       </DialogContent>
     </Dialog>

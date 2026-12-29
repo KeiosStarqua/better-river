@@ -20,6 +20,9 @@ export interface Member {
   isOwner: boolean
   isSelf: boolean
   isBanned?: boolean
+  isDeputy?: boolean
+  isNewcomer?: boolean
+  invitedById?: string | null
   presence: MemberPresence
   bio?: string
   joinedAt: number
@@ -66,15 +69,34 @@ export interface Room {
   lastActivityAt: number
   avatarHue: number
   maxMembers?: number
+  listed?: boolean
   pinned?: boolean
   joined: boolean
   topic?: string
+}
+
+export interface BridgeIdentity {
+  id: string
+  displayName: string
+  shortHandle: string
+  avatarHue: number
+  isCurrent: boolean
+  isMember: boolean
+  isOwner: boolean
+}
+
+export interface BridgeIdentityPreview {
+  roomId: string
+  roomName: string | null
+  identityId: string
+  displayName: string
 }
 
 export interface BridgeRoom extends Room {
   contractId: string
   messages: Message[]
   members: Member[]
+  identities: BridgeIdentity[]
   selfMemberId?: string | null
   selfName?: string | null
   isOwner?: boolean
@@ -113,6 +135,18 @@ export interface BridgeDiscoverSnapshot {
   rooms: BridgeDiscoverRoom[]
 }
 
+export interface BridgeMention {
+  id: string
+  roomId: string
+  roomName: string
+  authorName: string
+  authorHue: number
+  preview: string
+  messageId: string
+  timestamp: number
+  read: boolean
+}
+
 export interface BridgeJoinState {
   ownerId: string
   phase: 'solving' | 'submitting'
@@ -128,6 +162,7 @@ export interface BridgeSnapshot {
   self: Identity | null
   rooms: BridgeRoom[]
   dmThreads: BridgeDmThread[]
+  mentions: BridgeMention[]
   discover: BridgeDiscoverSnapshot
   join: BridgeJoinState | null
 }

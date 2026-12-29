@@ -19,7 +19,7 @@ export function ProfileSection() {
     setError(null)
   }, [store.identity.id, store.identity.displayName])
 
-  const handleSubmit = (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
     const value = displayName.trim()
     if (!value) {
@@ -27,7 +27,11 @@ export function ProfileSection() {
       return
     }
     setError(null)
-    store.renameIdentity(value)
+    const ok = await store.renameIdentity(value)
+    if (!ok) {
+      setError('Could not update display name. Check the name and try again.')
+      return
+    }
     setDisplayName(value)
     toast.success('Display name updated')
   }

@@ -50,13 +50,20 @@ function RoomNotFound() {
 function RoomPage() {
   const { roomId } = Route.useParams()
   const store = useAppStore()
-  const { selectRoom, rooms, messagesByRoom, membersByRoom } = store
+  const { selectRoom, markRoomRead, rooms, messagesByRoom, membersByRoom } = store
   const [replyTarget, setReplyTarget] = useState<ReplyTarget | null>(null)
 
   useEffect(() => {
     selectRoom(roomId)
     setReplyTarget(null)
   }, [roomId, selectRoom])
+
+  const latestMessageId = messagesByRoom[roomId]?.at(-1)?.id ?? null
+  useEffect(() => {
+    if (roomId && document.visibilityState === 'visible') {
+      markRoomRead(roomId)
+    }
+  }, [roomId, latestMessageId, markRoomRead])
 
   const room = rooms.find((item) => item.id === roomId)
   if (!room) return <RoomNotFound />

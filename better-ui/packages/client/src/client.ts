@@ -7,7 +7,10 @@ export type {
   BridgeDiscoverSnapshot,
   BridgeDmMessage,
   BridgeDmThread,
+  BridgeIdentity,
+  BridgeIdentityPreview,
   BridgeJoinState,
+  BridgeMention,
   BridgeRoom,
   BridgeSnapshot,
   Identity,
@@ -68,6 +71,7 @@ export const bridgeApi = {
     admission?: string
     maxMembers?: number
     nickname?: string
+    listed?: boolean
   }) =>
     (await openBridge()).create_room(
       JSON.stringify({
@@ -77,6 +81,7 @@ export const bridgeApi = {
         admission: input.admission,
         maxMembers: input.maxMembers,
         nickname: input.nickname,
+        listed: input.listed,
       }),
     ),
   sendMessage: async (roomId: string, body: string, replyToId?: string) =>
@@ -101,6 +106,7 @@ export const bridgeApi = {
     admission?: string,
     maxMembers?: number,
     privacy?: string,
+    listed?: boolean,
   ) =>
     (await openBridge()).update_room_display(
       roomId,
@@ -109,11 +115,40 @@ export const bridgeApi = {
       admission ?? null,
       maxMembers ?? null,
       privacy ?? null,
+      listed ?? null,
     ),
   sendDm: async (roomId: string, memberId: string, body: string) =>
     (await openBridge()).send_dm(roomId, memberId, body),
   joinPublicRoom: async (ownerId: string, nickname: string, firstMessage: string) =>
     (await openBridge()).join_public_room(ownerId, nickname, firstMessage),
+  switchIdentity: async (roomId: string, identityId: string) =>
+    (await openBridge()).switch_identity(roomId, identityId),
+  createIdentity: async (roomId: string, nickname?: string) =>
+    JSON.parse(
+      await (await openBridge()).create_identity(roomId, nickname ?? null),
+    ) as { id: string; name: string },
+  renameIdentity: async (roomId: string, nickname: string) =>
+    (await openBridge()).rename_identity(roomId, nickname),
+  exportIdentity: async (roomId: string) =>
+    (await openBridge()).export_identity(roomId),
+  previewIdentityToken: async (token: string) =>
+    JSON.parse(
+      await (await openBridge()).preview_identity_token(token),
+    ) as import('./types').BridgeIdentityPreview,
+  importIdentity: async (token: string) =>
+    (await openBridge()).import_identity(token),
+  markRoomRead: async (roomId: string) =>
+    (await openBridge()).mark_room_read(roomId),
+  markMentionRead: async (mentionId: string) =>
+    (await openBridge()).mark_mention_read(mentionId),
+  markAllMentionsRead: async () =>
+    (await openBridge()).mark_all_mentions_read(),
+  banMember: async (roomId: string, memberId: string) =>
+    (await openBridge()).ban_member(roomId, memberId),
+  setDeputy: async (roomId: string, memberId: string, add: boolean) =>
+    (await openBridge()).set_deputy(roomId, memberId, add),
+  sponsorNewcomer: async (roomId: string, memberId: string) =>
+    (await openBridge()).sponsor_newcomer(roomId, memberId),
 }
 
 export async function openDiscover(): Promise<void> {

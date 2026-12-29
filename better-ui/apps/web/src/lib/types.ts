@@ -2,6 +2,9 @@ import type { AdmissionPolicy, PrivacyMode, SendState } from '@better-river/clie
 
 export type {
   AdmissionPolicy,
+  BridgeIdentity,
+  BridgeIdentityPreview,
+  BridgeMention,
   BridgeRoom,
   BridgeSnapshot,
   Identity,
@@ -96,4 +99,5 @@ export interface CreateRoomInput {
   privacy: PrivacyMode
   admission: AdmissionPolicy
   maxMembers?: number
+  listed?: boolean
 }
