@@ -141,6 +141,10 @@ Rule files in `.claude/rules/` load automatically only when you open a matching 
 
 ### Hard rules
 
+#### Better River is UI-only — never change contract logic
+
+**Never change the logic of contracts, delegates, or shared room state** (`contracts/`, `delegates/`, `common/`, or the committed contract/delegate WASMs). Better River uses River's backend unchanged; only the UI under `ui/` is updated. Even a comment-only edit under those directories re-keys the WASM and breaks existing rooms. If a request needs contract-logic changes, stop and confirm with the user before touching anything outside `ui/`.
+
 #### WASM changes re-key
 
 A change under `delegates/`, `contracts/` or `common/`, and most changes to the root `Cargo.toml`/`Cargo.lock`, change the delegate or contract WASM and so its key. **Without a migration entry, users lose all room data.** A comment-only edit can re-key the room contract.
