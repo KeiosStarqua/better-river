@@ -59,6 +59,29 @@ function SystemNotice({ message }: { message: Message }) {
   )
 }
 
+export function JoinNotice({ messages }: { messages: Message[] }) {
+  const names = [...new Set(messages.map((message) => message.authorName))]
+  const body =
+    names.length === 1
+      ? `${names[0]} joined the room`
+      : names.length === 2
+        ? `${names[0]} and ${names[1]} joined the room`
+        : names.length === 3
+          ? `${names[0]}, ${names[1]} and ${names[2]} joined the room`
+          : `${names[0]}, ${names[1]} and ${names.length - 2} others joined the room`
+  return (
+    <div
+      data-testid={`message-item-${messages[0].id}`}
+      className="flex justify-center px-4 py-1.5"
+    >
+      <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface/60 px-2.5 py-1 text-xs text-text-muted">
+        <UserPlusIcon className="size-3.5 shrink-0" aria-hidden="true" />
+        <span className="truncate">{body}</span>
+      </span>
+    </div>
+  )
+}
+
 export function MessageItem(props: MessageItemProps) {
   if (props.message.kind !== 'message') {
     return <SystemNotice message={props.message} />

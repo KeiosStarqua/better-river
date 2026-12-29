@@ -5,7 +5,7 @@ import { dayKey } from '#/lib/format'
 import { useAppStore } from '#/lib/store'
 import type { Member, Message } from '#/lib/types'
 import { DateSeparator } from './date-separator'
-import { MessageItem } from './message-item'
+import { JoinNotice, MessageItem } from './message-item'
 import type { ReplyTarget } from './types'
 import { useStickyScroll } from './use-sticky-scroll'
 
@@ -31,13 +31,26 @@ export function MessageList({ roomId, messages, members, onReply }: MessageListP
   const rows: ReactNode[] = []
   let prev: Message | undefined
   let prevDay: string | null = null
+  let joins: Message[] = []
+  const flushJoins = () => {
+    if (joins.length === 0) return
+    rows.push(<JoinNotice key={`join-${joins[0].id}`} messages={joins} />)
+    joins = []
+    prev = undefined
+  }
   for (const message of messages) {
     const day = dayKey(message.timestamp)
     if (day !== prevDay) {
+      flushJoins()
       rows.push(<DateSeparator key={`day-${day}`} timestamp={message.timestamp} />)
       prevDay = day
       prev = undefined
     }
+    if (message.kind === 'join') {
+      joins.push(message)
+      continue
+    }
+    flushJoins()
     const grouped =
       prev !== undefined &&
       prev.kind === 'message' &&
@@ -57,6 +70,7 @@ export function MessageList({ roomId, messages, members, onReply }: MessageListP
     )
     prev = message
   }
+  flushJoins()
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
