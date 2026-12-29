@@ -59,6 +59,7 @@ export function MessageInput({
   const dismissedRef = useRef(false)
   const pendingCaretRef = useRef<number | null>(null)
   const composingRef = useRef(false)
+  const sendingRef = useRef(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
@@ -141,8 +142,10 @@ export function MessageInput({
   const send = () => {
     const sentText = body
     const trimmed = sentText.trim()
-    if (!trimmed) return
+    if (!trimmed || sendingRef.current) return
+    sendingRef.current = true
     void sendMessage(roomId, trimmed, replyTo?.id).then((id) => {
+      sendingRef.current = false
       if (!id) return
       clearDraft(roomId, sentText)
       setMention(null)

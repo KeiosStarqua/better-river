@@ -367,6 +367,9 @@ struct OutboxEntry {
     reply_preview: Option<String>,
     timestamp_ms: i64,
     state: OutboxState,
+    /// Set once the signed delta is built, so an incoming echo of that delta can
+    /// retire the pending row before `send_delta` finishes waiting for its ack.
+    committed_id: Option<MessageId>,
 }
 
 struct State {
@@ -1776,6 +1779,7 @@ async fn send_message_inner(
             reply_preview,
             timestamp_ms,
             state: OutboxState::Sending,
+            committed_id: None,
         });
         id
     });
@@ -1888,6 +1892,16 @@ async fn process_outbox_entry(entry: OutboxEntry) {
             return;
         }
     };
+    STATE.with(|s| {
+        if let Some(entry) = s
+            .borrow_mut()
+            .outbox
+            .iter_mut()
+            .find(|e| e.id == entry.id)
+        {
+            entry.committed_id = Some(committed_id.clone());
+        }
+    });
     if let Err(e) = send_delta(&owner, delta.clone()).await {
         fail_outbox_entry(entry.id, format!("Could not reach the node: {e}"));
         return;
@@ -3523,8 +3537,21 @@ fn build_room_json(
             "state": "sent",
         }));
     }
+    let committed: HashSet<MessageId> = state
+        .recent_messages
+        .messages
+        .iter()
+        .map(|auth| auth.id())
+        .collect();
     for entry in outbox {
         if entry.owner != record.owner_vk {
+            continue;
+        }
+        if entry
+            .committed_id
+            .as_ref()
+            .is_some_and(|id| committed.contains(id))
+        {
             continue;
         }
         let reply_to = entry.reply_to.as_ref().map(|target| {

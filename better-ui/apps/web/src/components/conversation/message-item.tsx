@@ -180,6 +180,7 @@ function ChatMessageItem({
       id={message.id}
       data-testid={`message-item-${message.id}`}
       data-message-row="true"
+      aria-busy={message.state === 'sending' || undefined}
       data-copy-author={message.authorName}
       data-copy-time={formatTime(message.timestamp)}
       data-copy-group={groupKey}
@@ -305,7 +306,10 @@ function ChatMessageItem({
             </div>
           </div>
         ) : (
-          <div data-copy-body="true">
+          <div
+            data-copy-body="true"
+            className={cn(message.state === 'sending' && 'opacity-75')}
+          >
             <Markdown
               text={displayText}
               members={members}
@@ -320,6 +324,7 @@ function ChatMessageItem({
 
         {message.state === 'sending' && (
           <span
+            role="status"
             data-testid={`message-sending-${message.id}`}
             className="mt-1 inline-flex items-center gap-1 text-[11px] text-text-muted"
           >
