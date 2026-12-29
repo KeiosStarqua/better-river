@@ -326,43 +326,30 @@ function ChatMessageItem({
           </span>
         )}
 
-        <div className="mt-1 flex flex-wrap items-center gap-1">
-          {message.reactions.map((reaction) => (
-            <button
-              key={reaction.emoji}
-              type="button"
-              onClick={() => { if (!readOnly) toggleReaction(roomId, message.id, reaction.emoji) }}
-              aria-pressed={reaction.reactedByMe}
-              aria-label={`${reaction.emoji} ${reaction.count} ${reaction.count === 1 ? 'reaction' : 'reactions'}${reaction.reactedByMe ? ', including yours' : ''}`}
-              className={cn(
-                'inline-flex h-6 items-center gap-1 rounded-full border px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
-                reaction.reactedByMe
-                  ? 'border-link/40 bg-accent-soft text-link'
-                  : 'border-border bg-surface text-text-secondary hover:bg-surface-hover',
-              )}
-            >
-              <span aria-hidden="true">{reaction.emoji}</span>
-              <span className="tabular-nums">{reaction.count}</span>
-            </button>
-          ))}
-          {!readOnly ? (
-            <EmojiPicker
-              side="top"
-              align="start"
-              onSelect={(emoji) => toggleReaction(roomId, message.id, emoji)}
-              trigger={
-                <button
-                  type="button"
-                  data-testid={`add-reaction-${message.id}`}
-                  aria-label="Add reaction"
-                  className="inline-flex size-6 items-center justify-center rounded-full border border-border text-text-muted transition-colors hover:bg-surface-hover hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                >
-                  <SmileyStickerIcon className="size-3.5" aria-hidden="true" />
-                </button>
-              }
-            />
-          ) : null}
-        </div>
+        {message.reactions.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1">
+            {message.reactions.map((reaction) => (
+              <button
+                key={reaction.emoji}
+                type="button"
+                onClick={() => {
+                  if (!readOnly) toggleReaction(roomId, message.id, reaction.emoji)
+                }}
+                aria-pressed={reaction.reactedByMe}
+                aria-label={`${reaction.emoji} ${reaction.count} ${reaction.count === 1 ? 'reaction' : 'reactions'}${reaction.reactedByMe ? ', including yours' : ''}`}
+                className={cn(
+                  'mt-1 inline-flex h-6 items-center gap-1 rounded-full border px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                  reaction.reactedByMe
+                    ? 'border-link/40 bg-accent-soft text-link'
+                    : 'border-border bg-surface text-text-secondary hover:bg-surface-hover',
+                )}
+              >
+                <span aria-hidden="true">{reaction.emoji}</span>
+                <span className="tabular-nums">{reaction.count}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {!readOnly ? (
