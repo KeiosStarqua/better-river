@@ -70,7 +70,7 @@ ciborium = "0.2.2"
 
 # Cryptography (for signing operations)
 blake3.workspace = true
-ed25519-dalek = "2.1.1"
+ed25519-dalek = "3.0.0"
 # Used by `private_room`'s `try_decrypt_rejects_wrong_length_plaintext` test,
 # which builds an old-format member blob by hand. These are river-core's own
 # `ecies` dependencies, so the lockfile gains no packages.
