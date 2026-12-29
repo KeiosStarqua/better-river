@@ -11,10 +11,25 @@ pnpm typecheck  # turbo run typecheck
 
 ## Workspaces
 
-- `apps/web` — TanStack Start (React + Vite + Tailwind CSS v4) app, file-based routes in `src/routes/`.
-- `packages/ui` — `@better-river/ui` shared shadcn/ui + Arc UI component package (`cn` in `src/lib/utils.ts`).
+- `apps/web` — TanStack Start (React + Vite + Tailwind CSS v4) app with file-based routes:
+  - `/room/$roomId` — rooms, message history, markdown, reactions, replies, composer with mentions
+  - `/dm/$memberId` — direct message threads
+  - `/discover` — public room discovery and join
+  - `/invites` — pending invitations and invite-code entry
+  - `/settings` — profile, appearance, notifications, privacy, network
+- `packages/ui` — `@better-river/ui` shared component package: shadcn/ui (Radix `radix-nova`) + Arc UI (`@uiarc/*`) components, River design tokens (`src/styles/globals.css`), `cn` util.
+
+The app currently runs on a local mock store (`apps/web/src/lib/store.tsx`) seeded with realistic rooms, members, messages, DMs, discover rooms, and invitations; Freenet WASM/delegate integration is not wired yet.
 
 Add a dependency to one workspace: `pnpm --filter @better-river/web add <pkg>` or `pnpm --filter @better-river/ui add <pkg>`.
+
+Add UI components from `packages/ui`:
+
+```bash
+cd packages/ui
+pnpm dlx shadcn@latest add <component>
+pnpm dlx shadcn@latest add @uiarc/<arc-component>
+```
 
 ## Routing
 

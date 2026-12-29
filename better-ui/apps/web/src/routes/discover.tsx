@@ -1,0 +1,220 @@
+import { useMemo, useState, type FormEvent } from 'react'
+import { createFileRoute } from '@tanstack/react-router'
+import {
+  CompassIcon,
+  MagnifyingGlassIcon,
+  PlusIcon,
+  XIcon,
+} from '@phosphor-icons/react'
+import { Button } from '@better-river/ui/components/button'
+import { Input } from '@better-river/ui/components/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@better-river/ui/components/select'
+import { useAppStore } from '#/lib/store'
+import { DiscoverRoomCard } from '#/components/discover/discover-room-card'
+
+export const Route = createFileRoute('/discover')({
+  component: DiscoverPage,
+})
+
+type SortKey = 'active' | 'members' | 'name'
+
+const SORT_LABELS: Record<SortKey, string> = {
+  active: 'Most active',
+  members: 'Most members',
+  name: 'Name A–Z',
+}
+
+function DiscoverPage() {
+  const store = useAppStore()
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState('All')
+  const [sort, setSort] = useState<SortKey>('active')
+
+  const categories = useMemo(() => {
+    const unique = new Set(store.discoverRooms.map((room) => room.category))
+    return ['All', ...Array.from(unique).sort((a, b) => a.localeCompare(b))]
+  }, [store.discoverRooms])
+
+  const filteredRooms = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    const matches = store.discoverRooms.filter((room) => {
+      if (category !== 'All' && room.category !== category) return false
+      if (!needle) return true
+      return (
+        room.name.toLowerCase().includes(needle) ||
+        room.description.toLowerCase().includes(needle) ||
+        room.category.toLowerCase().includes(needle) ||
+        room.tags.some((tag) => tag.toLowerCase().includes(needle))
+      )
+    })
+    return matches.sort((a, b) => {
+      if (sort === 'active') return b.lastActivityAt - a.lastActivityAt
+      if (sort === 'members') {
+        return b.memberCount - a.memberCount || a.name.localeCompare(b.name)
+      }
+      return a.name.localeCompare(b.name)
+    })
+  }, [store.discoverRooms, category, query, sort])
+
+  function clearFilters() {
+    setQuery('')
+    setCategory('All')
+  }
+
+  function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+  }
+
+  const hasActiveFilters = query.trim().length > 0 || category !== 'All'
+
+  return (
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto">
+      <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6">
+        <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p className="inline-flex items-center gap-1.5 text-xs font-medium tracking-wide text-link uppercase">
+              <CompassIcon size={14} aria-hidden="true" />
+              Explore
+            </p>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-text">
+              Discover rooms
+            </h1>
+            <p className="mt-1 max-w-xl text-sm text-text-muted">
+              Find public rooms on Freenet. Join a conversation that interests you, or start your
+              own.
+            </p>
+          </div>
+          <Button
+            type="button"
+            onClick={() => store.updateUi({ createRoomOpen: true })}
+            data-testid="discover-create-room-button"
+            className="self-start"
+          >
+            <PlusIcon />
+            Create a room
+          </Button>
+        </header>
+
+        <form role="search" onSubmit={handleSearchSubmit} className="relative mt-6">
+          <MagnifyingGlassIcon
+            size={16}
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-text-muted"
+          />
+          <Input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            type="text"
+            aria-label="Search rooms"
+            placeholder="Search rooms, topics, or tags…"
+            className="h-10 pr-9 pl-9 text-sm"
+            data-testid="discover-search-input"
+          />
+          {query ? (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              aria-label="Clear search"
+              className="absolute top-1/2 right-2 grid size-7 -translate-y-1/2 place-items-center rounded-md text-text-muted transition-colors hover:bg-surface-hover hover:text-text"
+              data-testid="discover-search-clear"
+            >
+              <XIcon size={14} aria-hidden="true" />
+            </button>
+          ) : null}
+        </form>
+
+        <div className="-mx-1 mt-4 flex gap-1.5 overflow-x-auto px-1 pb-1" role="group" aria-label="Filter by category">
+          {categories.map((item) => {
+            const active = category === item
+            return (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setCategory(item)}
+                data-testid={`discover-category-${item}`}
+                className={[
+                  'shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                  active
+                    ? 'border-transparent bg-accent-soft text-link'
+                    : 'border-border bg-panel text-text-muted hover:bg-surface-hover hover:text-text',
+                ].join(' ')}
+              >
+                {item}
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <p
+            className="text-xs text-text-muted"
+            aria-live="polite"
+            data-testid="discover-results-count"
+          >
+            {filteredRooms.length} {filteredRooms.length === 1 ? 'room' : 'rooms'}
+            {category !== 'All' ? ` in ${category}` : ''}
+          </p>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-text-muted">Sort</span>
+            <Select value={sort} onValueChange={(value) => setSort(value as SortKey)}>
+              <SelectTrigger
+                size="sm"
+                className="w-[140px] bg-panel"
+                aria-label="Sort rooms"
+                data-testid="discover-sort-select"
+              >
+                <SelectValue>{SORT_LABELS[sort]}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="active">Most active</SelectItem>
+                <SelectItem value="members">Most members</SelectItem>
+                <SelectItem value="name">Name A–Z</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        {filteredRooms.length > 0 ? (
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {filteredRooms.map((room) => (
+              <DiscoverRoomCard key={room.id} room={room} />
+            ))}
+          </div>
+        ) : (
+          <div
+            className="mt-4 flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-panel px-6 py-14 text-center"
+            data-testid="discover-empty-state"
+          >
+            <div className="grid size-11 place-items-center rounded-full bg-surface text-text-muted" aria-hidden="true">
+              <MagnifyingGlassIcon size={20} />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-text">No rooms found</h2>
+              <p className="mt-1 text-sm text-text-muted">
+                Try a different search or category, or clear your filters to see every room.
+              </p>
+            </div>
+            {hasActiveFilters ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={clearFilters}
+                data-testid="discover-clear-filters"
+              >
+                Clear filters
+              </Button>
+            ) : null}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

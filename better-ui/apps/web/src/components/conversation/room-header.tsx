@@ -1,0 +1,163 @@
+import {
+  BellIcon,
+  DotsThreeIcon,
+  GlobeIcon,
+  LinkIcon,
+  LockIcon,
+  PencilIcon,
+  UserPlusIcon,
+  UsersIcon,
+} from '@phosphor-icons/react'
+import { cn } from '@better-river/ui/lib/utils'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@better-river/ui/components/dropdown-menu'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@better-river/ui/components/tooltip'
+import {
+  admissionLabel,
+  avatarStyle,
+  compactNumber,
+  initials,
+  privacyLabel,
+} from '#/lib/format'
+import { useAppStore } from '#/lib/store'
+import type { Room } from '#/lib/types'
+import { copyToClipboard } from './clipboard'
+
+const headerIconButtonClass =
+  'inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50'
+
+export function RoomHeader({ room }: { room: Room }) {
+  const { membersPanelOpen, toggleMembersPanel, updateUi } = useAppStore()
+  const membersOpen = membersPanelOpen === true
+  const isPrivate = room.privacy === 'private'
+
+  const handleCopyLink = () => {
+    void copyToClipboard(`${window.location.origin}/room/${room.id}`, 'Room link copied')
+  }
+
+  return (
+    <header className="flex shrink-0 items-center gap-3 border-b border-border bg-panel px-3 py-2.5 sm:px-4">
+      <div
+        aria-hidden="true"
+        className="flex size-10 shrink-0 select-none items-center justify-center rounded-xl text-sm font-bold"
+        style={avatarStyle(room.avatarHue)}
+      >
+        {initials(room.name)}
+      </div>
+
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+          <h1 className="truncate text-sm font-semibold text-text">{room.name}</h1>
+
+          <span
+            className={cn(
+              'inline-flex h-5 items-center gap-1 rounded-full border px-1.5 text-[11px] font-medium',
+              isPrivate
+                ? 'border-link/25 bg-accent-soft text-link'
+                : 'border-border bg-surface text-text-secondary',
+            )}
+          >
+            {isPrivate ? (
+              <LockIcon className="size-3" aria-hidden="true" />
+            ) : (
+              <GlobeIcon className="size-3" aria-hidden="true" />
+            )}
+            {privacyLabel(room.privacy)}
+          </span>
+
+          {room.admission !== 'open' && (
+            <span className="hidden h-5 items-center rounded-full border border-border bg-surface px-1.5 text-[11px] font-medium text-text-secondary sm:inline-flex">
+              {admissionLabel(room.admission)}
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={toggleMembersPanel}
+            aria-pressed={membersOpen}
+            data-testid="room-members-button"
+            className={cn(
+              'inline-flex h-5 items-center gap-1 rounded-full border px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+              membersOpen
+                ? 'border-link/30 bg-accent-soft text-link'
+                : 'border-border bg-surface text-text-secondary hover:bg-surface-hover hover:text-text',
+            )}
+          >
+            <UsersIcon className="size-3" aria-hidden="true" />
+            {compactNumber(room.memberCount)}
+          </button>
+        </div>
+
+        <p
+          className="mt-0.5 truncate text-xs text-text-muted"
+          title={room.topic || room.description}
+        >
+          {room.topic || room.description}
+        </p>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-0.5">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              data-testid="edit-room-button"
+              aria-label="Edit room"
+              onClick={() => updateUi({ editRoomId: room.id })}
+              className={headerIconButtonClass}
+            >
+              <PencilIcon className="size-4" aria-hidden="true" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>Edit room</TooltipContent>
+        </Tooltip>
+
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              data-testid="room-notifications-button"
+              aria-label="Notification settings"
+              onClick={() => updateUi({ notificationRoomId: room.id })}
+              className={headerIconButtonClass}
+            >
+              <BellIcon className="size-4" aria-hidden="true" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>Notifications</TooltipContent>
+        </Tooltip>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              data-testid="room-more-button"
+              aria-label="More room actions"
+              className={headerIconButtonClass}
+            >
+              <DotsThreeIcon className="size-4" weight="bold" aria-hidden="true" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuItem onSelect={handleCopyLink}>
+              <LinkIcon aria-hidden="true" />
+              Copy room link
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => updateUi({ inviteMemberOpen: true })}>
+              <UserPlusIcon aria-hidden="true" />
+              Invite member
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </header>
+  )
+}

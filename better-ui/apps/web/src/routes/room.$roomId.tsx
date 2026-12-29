@@ -1,0 +1,85 @@
+import { useEffect, useState } from 'react'
+import { createFileRoute, Link } from '@tanstack/react-router'
+import { ArrowLeftIcon, HashIcon } from '@phosphor-icons/react'
+import { MessageInput } from '#/components/conversation/message-input'
+import { MessageList } from '#/components/conversation/message-list'
+import { RoomHeader } from '#/components/conversation/room-header'
+import type { ReplyTarget } from '#/components/conversation/types'
+import { useAppStore } from '#/lib/store'
+import type { Member } from '#/lib/types'
+
+export const Route = createFileRoute('/room/$roomId')({
+  component: RoomPage,
+})
+
+function collectMembers(membersByRoom: Record<string, Member[]>): Member[] {
+  const map = new Map<string, Member>()
+  for (const list of Object.values(membersByRoom)) {
+    for (const member of list) {
+      if (!map.has(member.id)) map.set(member.id, member)
+    }
+  }
+  return [...map.values()]
+}
+
+function RoomNotFound() {
+  return (
+    <div
+      data-testid="room-not-found"
+      className="flex h-full min-h-0 flex-col items-center justify-center gap-2 bg-panel p-6 text-center"
+    >
+      <div className="flex size-12 items-center justify-center rounded-2xl bg-surface text-text-muted">
+        <HashIcon className="size-6" aria-hidden="true" />
+      </div>
+      <h1 className="text-base font-semibold text-text">Room not found</h1>
+      <p className="max-w-sm text-sm text-text-muted">
+        This room doesn’t exist on this node or you haven’t joined it yet.
+      </p>
+      <Link
+        to="/discover"
+        data-testid="room-not-found-back"
+        className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-border bg-panel px-3 py-1.5 text-sm font-medium text-text transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        <ArrowLeftIcon className="size-4" aria-hidden="true" />
+        Browse rooms
+      </Link>
+    </div>
+  )
+}
+
+function RoomPage() {
+  const { roomId } = Route.useParams()
+  const store = useAppStore()
+  const { selectRoom, rooms, messagesByRoom, membersByRoom } = store
+  const [replyTarget, setReplyTarget] = useState<ReplyTarget | null>(null)
+
+  useEffect(() => {
+    selectRoom(roomId)
+    setReplyTarget(null)
+  }, [roomId, selectRoom])
+
+  const room = rooms.find((item) => item.id === roomId)
+  if (!room) return <RoomNotFound />
+
+  const messages = messagesByRoom[roomId] ?? []
+  const members = membersByRoom[roomId] ?? collectMembers(membersByRoom)
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-panel">
+      <RoomHeader room={room} />
+      <MessageList
+        roomId={room.id}
+        messages={messages}
+        members={members}
+        onReply={setReplyTarget}
+      />
+      <MessageInput
+        roomId={room.id}
+        members={members}
+        placeholder={`Message ${room.name}`}
+        replyTo={replyTarget}
+        onCancelReply={() => setReplyTarget(null)}
+      />
+    </div>
+  )
+}

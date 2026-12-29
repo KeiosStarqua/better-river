@@ -1,0 +1,871 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ArrowsLeftRightIcon,
+  BellIcon,
+  CaretDownIcon,
+  CheckCircleIcon,
+  CompassIcon,
+  DesktopIcon,
+  DotsThreeVerticalIcon,
+  GearIcon,
+  KeyIcon,
+  LockIcon,
+  MagnifyingGlassIcon,
+  MoonIcon,
+  PencilSimpleIcon,
+  PlusIcon,
+  PushPinIcon,
+  SunIcon,
+  TrayIcon,
+  XIcon,
+} from '@phosphor-icons/react'
+import { Button } from '@better-river/ui/components/button'
+import { Input } from '@better-river/ui/components/input'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@better-river/ui/components/popover'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@better-river/ui/components/dropdown-menu'
+import { StatusDot } from '@better-river/ui/components/arc/status-dot/status-dot'
+import { cn } from '@better-river/ui/lib/utils'
+import { useAppStore } from '#/lib/store'
+import type { Member, SyncStatus, ThemeMode } from '#/lib/types'
+import { avatarStyle, formatRelative, hueForName, initials } from '#/lib/format'
+
+const CONNECTION_ORDER: SyncStatus[] = [
+  'connected',
+  'connecting',
+  'disconnected',
+  'error',
+]
+
+const CONNECTION_META: Record<
+  SyncStatus,
+  {
+    label: string
+    tone: 'success' | 'warning' | 'neutral' | 'danger'
+    shape: 'dot' | 'ring' | 'diamond'
+    pulse: boolean
+  }
+> = {
+  connected: { label: 'Connected', tone: 'success', shape: 'dot', pulse: true },
+  connecting: { label: 'Connecting', tone: 'warning', shape: 'ring', pulse: true },
+  disconnected: { label: 'Disconnected', tone: 'neutral', shape: 'ring', pulse: false },
+  error: { label: 'Error', tone: 'danger', shape: 'diamond', pulse: false },
+}
+
+const THEME_ORDER: ThemeMode[] = ['auto', 'light', 'dark']
+
+const THEME_META: Record<ThemeMode, { label: string; Icon: typeof SunIcon }> = {
+  auto: { label: 'Auto', Icon: DesktopIcon },
+  light: { label: 'Light', Icon: SunIcon },
+  dark: { label: 'Dark', Icon: MoonIcon },
+}
+
+function plainText(body: string): string {
+  return body
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[`*_~>#]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function AvatarDisc({
+  name,
+  hue,
+  size = 'md',
+}: {
+  name: string
+  hue: number
+  size?: 'sm' | 'md'
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'flex shrink-0 items-center justify-center rounded-lg font-bold',
+        size === 'md' ? 'h-8 w-8 text-xs' : 'h-6 w-6 text-[10px]',
+      )}
+      style={avatarStyle(hue)}
+    >
+      {initials(name)}
+    </span>
+  )
+}
+
+function SectionLabel({ children }: { children: ReactNode }) {
+  return (
+    <h2 className="px-2 pb-1 pt-2 text-[11px] font-bold uppercase tracking-wide text-text-muted">
+      {children}
+    </h2>
+  )
+}
+
+export function RoomsRail() {
+  const store = useAppStore()
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const navigate = useNavigate()
+  const [query, setQuery] = useState('')
+  const [mentionsOpen, setMentionsOpen] = useState(false)
+
+  // Sync the store's theme state with the preference the root script applied.
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem('theme')
+      if (stored === 'auto' || stored === 'light' || stored === 'dark') {
+        store.setTheme(stored)
+      }
+    } catch {
+      // localStorage unavailable; keep the in-memory theme.
+    }
+    // Runs once on mount: the stored preference was applied by the root init script.
+  }, [])
+
+  const unreadMentions = useMemo(
+    () =>
+      store.mentions
+        .filter((mention) => !mention.read)
+        .sort((a, b) => b.timestamp - a.timestamp),
+    [store.mentions],
+  )
+  const sortedMentions = useMemo(
+    () =>
+      [...store.mentions].sort(
+        (a, b) => Number(a.read) - Number(b.read) || b.timestamp - a.timestamp,
+      ),
+    [store.mentions],
+  )
+
+  const pendingInvites = useMemo(
+    () => store.invitations.filter((invite) => invite.status === 'pending').length,
+    [store.invitations],
+  )
+
+  const filteredRooms = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return store.rooms
+    return store.rooms.filter(
+      (room) =>
+        room.name.toLowerCase().includes(q) ||
+        room.description.toLowerCase().includes(q),
+    )
+  }, [query, store.rooms])
+
+  const { membersById, otherMembers } = useMemo(() => {
+    const byId = new Map<string, Member>()
+    for (const members of Object.values(store.membersByRoom)) {
+      for (const member of members) {
+        if (!byId.has(member.id)) byId.set(member.id, member)
+      }
+    }
+    const others = [...byId.values()]
+      .filter(
+        (member) =>
+          !member.isSelf &&
+          member.id !== store.identity.id &&
+          !member.isBanned,
+      )
+      .sort((a, b) => a.displayName.localeCompare(b.displayName))
+    return { membersById: byId, otherMembers: others }
+  }, [store.membersByRoom, store.identity.id])
+
+  const sortedDmThreads = useMemo(
+    () => [...store.dmThreads].sort((a, b) => b.lastActivityAt - a.lastActivityAt),
+    [store.dmThreads],
+  )
+
+  const connection = CONNECTION_META[store.connectionStatus]
+  const cycleConnection = () => {
+    const index = CONNECTION_ORDER.indexOf(store.connectionStatus)
+    store.setConnectionStatus(CONNECTION_ORDER[(index + 1) % CONNECTION_ORDER.length])
+  }
+
+  const themeMeta = THEME_META[store.theme]
+  const cycleTheme = () => {
+    const index = THEME_ORDER.indexOf(store.theme)
+    const next = THEME_ORDER[(index + 1) % THEME_ORDER.length]
+    try {
+      window.localStorage.setItem('theme', next)
+    } catch {
+      // localStorage unavailable; the in-memory theme still updates.
+    }
+    store.setTheme(next)
+  }
+
+  const openMention = (mentionId: string, roomId: string) => {
+    store.markMentionRead(mentionId)
+    store.selectRoom(roomId)
+    store.setMobileView('chat')
+    setMentionsOpen(false)
+    void navigate({ to: '/room/$roomId', params: { roomId } })
+  }
+
+  const ThemeIcon = themeMeta.Icon
+
+  return (
+    <aside
+      data-testid="rooms-rail"
+      aria-label="Rooms and direct messages"
+      className={cn(
+        'flex h-full min-h-0 w-full flex-col border-border bg-rail md:w-64 md:shrink-0 md:border-r',
+        store.mobileView === 'rooms' ? 'flex' : 'hidden md:flex',
+      )}
+    >
+      <header className="flex shrink-0 flex-col gap-2 border-b border-border px-3 pb-3 pt-3">
+        <div className="flex items-center gap-2">
+          <img src="/river_logo.svg" alt="" className="h-7 w-7 shrink-0" />
+          <span className="min-w-0 flex-1 truncate text-[15px] font-black tracking-tight text-text">
+            Better River
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={cycleTheme}
+            aria-label={`Theme: ${themeMeta.label}. Click to change theme.`}
+            title={`Theme: ${themeMeta.label}`}
+            data-testid="theme-toggle"
+          >
+            <ThemeIcon className="size-4" aria-hidden="true" />
+          </Button>
+          <Popover open={mentionsOpen} onOpenChange={setMentionsOpen}>
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="relative"
+                aria-label={
+                  unreadMentions.length > 0
+                    ? `Mentions, ${unreadMentions.length} unread`
+                    : 'Mentions'
+                }
+                title="Mentions"
+                data-testid="mentions-inbox-button"
+              >
+                <BellIcon className="size-4" aria-hidden="true" />
+                {unreadMentions.length > 0 && (
+                  <span
+                    className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold leading-none text-white"
+                    aria-hidden="true"
+                  >
+                    {unreadMentions.length > 9 ? '9+' : unreadMentions.length}
+                  </span>
+                )}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent
+              align="start"
+              side="right"
+              sideOffset={8}
+              className="w-80 max-w-[calc(100vw-1rem)] p-0"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+                <span className="text-sm font-semibold text-text">Mentions</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  disabled={unreadMentions.length === 0}
+                  onClick={() => store.markAllMentionsRead()}
+                  data-testid="mentions-mark-all-read"
+                >
+                  Mark all read
+                </Button>
+              </div>
+              {sortedMentions.length === 0 ? (
+                <p className="px-3 py-6 text-center text-xs text-text-muted">
+                  No mentions yet. You will see them here when someone @mentions
+                  you.
+                </p>
+              ) : (
+                <ul className="max-h-80 overflow-y-auto">
+                  {sortedMentions.map((mention) => (
+                    <li key={mention.id} className="border-b border-border last:border-b-0">
+                      <button
+                        type="button"
+                        onClick={() => openMention(mention.id, mention.roomId)}
+                        className={cn(
+                          'flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                          !mention.read && 'bg-accent-soft',
+                        )}
+                        data-testid={`mention-item-${mention.id}`}
+                      >
+                        <AvatarDisc
+                          name={mention.authorName}
+                          hue={mention.authorHue}
+                          size="sm"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-baseline gap-2">
+                            <span className="truncate text-xs font-semibold text-text">
+                              {mention.authorName}
+                            </span>
+                            <span className="truncate text-[11px] text-text-muted">
+                              {mention.roomName}
+                            </span>
+                            <span className="ml-auto shrink-0 text-[10px] text-text-muted">
+                              {formatRelative(mention.timestamp)}
+                            </span>
+                          </span>
+                          <span className="mt-0.5 line-clamp-2 block text-xs leading-snug text-text-secondary">
+                            {mention.preview}
+                          </span>
+                        </span>
+                        {!mention.read && (
+                          <span
+                            className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-link"
+                            aria-label="Unread"
+                          />
+                        )}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </PopoverContent>
+          </Popover>
+        </div>
+        <button
+          type="button"
+          onClick={cycleConnection}
+          className="inline-flex w-fit items-center gap-1 rounded-full border border-border bg-panel px-2 py-1 text-xs transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={`Network status: ${connection.label}. Click to change.`}
+          title={`Network: ${connection.label}`}
+          data-testid="connection-status"
+        >
+          <StatusDot
+            status={store.connectionStatus}
+            label={connection.label}
+            tone={connection.tone}
+            shape={connection.shape}
+            pulse={connection.pulse}
+            size="sm"
+          />
+        </button>
+      </header>
+
+      <div className="flex shrink-0 flex-col gap-2 px-3 pb-2 pt-3">
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            type="button"
+            size="sm"
+            className="h-8 justify-center gap-1.5 text-xs"
+            onClick={() => store.updateUi({ createRoomOpen: true })}
+            data-testid="create-room-button"
+          >
+            <PlusIcon className="size-3.5" aria-hidden="true" />
+            New room
+          </Button>
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="h-8 justify-center gap-1.5 text-xs"
+          >
+            <Link
+              to="/discover"
+              onClick={() => store.setMobileView('chat')}
+              data-testid="discover-rooms-button"
+            >
+              <CompassIcon className="size-3.5" aria-hidden="true" />
+              Discover
+            </Link>
+          </Button>
+        </div>
+        <div className="relative">
+          <MagnifyingGlassIcon
+            className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-muted"
+            aria-hidden="true"
+          />
+          <Input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search rooms"
+            aria-label="Search rooms"
+            className="h-8 bg-panel pl-8 pr-7 text-xs"
+            data-testid="room-search-input"
+          />
+          {query.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              className="absolute right-1.5 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-text-muted hover:bg-surface hover:text-text"
+              aria-label="Clear room search"
+            >
+              <XIcon className="size-3" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        <SectionLabel>Rooms</SectionLabel>
+        <div data-testid="room-list" className="flex flex-col gap-0.5">
+          {store.rooms.length === 0 ? (
+            <div className="mx-1 rounded-lg border border-dashed border-border px-3 py-5 text-center">
+              <p className="text-sm font-semibold text-text">No rooms yet</p>
+              <p className="mt-1 text-xs text-text-muted">
+                Create a room or discover public rooms on Freenet.
+              </p>
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="mt-3"
+              >
+                <Link
+                  to="/discover"
+                  onClick={() => store.setMobileView('chat')}
+                >
+                  <CompassIcon className="size-3.5" aria-hidden="true" />
+                  Discover rooms
+                </Link>
+              </Button>
+            </div>
+          ) : filteredRooms.length === 0 ? (
+            <div className="mx-1 rounded-lg px-3 py-5 text-center">
+              <p className="text-xs text-text-muted">
+                No rooms match your search
+              </p>
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="mt-2 text-xs font-medium text-link hover:text-link-hover"
+              >
+                Clear search
+              </button>
+            </div>
+          ) : (
+            filteredRooms.map((room) => {
+              const active = pathname === `/room/${room.id}`
+              const messages = store.messagesByRoom[room.id]
+              const lastMessage = messages?.[messages.length - 1]
+              const snippet = lastMessage
+                ? plainText(lastMessage.body) || room.description
+                : room.description
+              const roomIndex = store.rooms.findIndex((item) => item.id === room.id)
+              return (
+                <div key={room.id} className="group relative">
+                  <Link
+                    to="/room/$roomId"
+                    params={{ roomId: room.id }}
+                    onClick={() => {
+                      store.selectRoom(room.id)
+                      store.setMobileView('chat')
+                    }}
+                    aria-current={active ? 'page' : undefined}
+                    className={cn(
+                      'flex items-start gap-2.5 rounded-lg py-2 pl-2 pr-8 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+                      active
+                        ? 'bg-accent-soft text-link'
+                        : 'text-text hover:bg-row-hover',
+                    )}
+                    data-testid={`room-item-${room.id}`}
+                  >
+                    <AvatarDisc name={room.name} hue={room.avatarHue} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex min-w-0 items-center gap-1">
+                        {room.pinned && (
+                          <PushPinIcon
+                            className={cn(
+                              'size-3 shrink-0',
+                              active ? 'text-link' : 'text-text-muted',
+                            )}
+                            aria-label="Pinned"
+                            role="img"
+                          />
+                        )}
+                        {room.privacy === 'private' && (
+                          <LockIcon
+                            className={cn(
+                              'size-3 shrink-0',
+                              active ? 'text-link' : 'text-text-muted',
+                            )}
+                            aria-label="Private room"
+                            role="img"
+                          />
+                        )}
+                        <span
+                          className={cn(
+                            'truncate text-sm font-semibold',
+                            active && 'text-link',
+                          )}
+                        >
+                          {room.name}
+                        </span>
+                      </span>
+                      <span className="mt-0.5 flex min-w-0 items-center gap-1.5">
+                        <span
+                          className={cn(
+                            'min-w-0 flex-1 truncate text-xs',
+                            active ? 'text-link/80' : 'text-text-muted',
+                          )}
+                        >
+                          {snippet}
+                        </span>
+                        {room.mentionCount > 0 && (
+                          <span
+                            className="shrink-0 rounded-full bg-danger px-1.5 py-px text-[10px] font-bold leading-tight text-white"
+                            aria-label={`${room.mentionCount} mentions`}
+                          >
+                            @{room.mentionCount}
+                          </span>
+                        )}
+                        {room.unreadCount > 0 && (
+                          <span
+                            className="min-w-4 shrink-0 rounded-full bg-link px-1 py-px text-center text-[10px] font-bold leading-tight text-white"
+                            aria-label={`${room.unreadCount} unread`}
+                          >
+                            {room.unreadCount}
+                          </span>
+                        )}
+                        <span
+                          className={cn(
+                            'shrink-0 text-[10px]',
+                            active ? 'text-link/70' : 'text-text-muted',
+                          )}
+                        >
+                          {formatRelative(room.lastActivityAt)}
+                        </span>
+                      </span>
+                    </span>
+                  </Link>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        className="absolute right-1 top-1/2 -translate-y-1/2 text-text-muted opacity-60 transition-opacity hover:bg-surface hover:text-text focus-visible:opacity-100 data-[state=open]:opacity-100 md:opacity-0 md:group-hover:opacity-100"
+                        aria-label={`Actions for ${room.name}`}
+                        title="Room actions"
+                        data-testid={`room-actions-${room.id}`}
+                      >
+                        <DotsThreeVerticalIcon
+                          className="size-4"
+                          aria-hidden="true"
+                        />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-44">
+                      <DropdownMenuItem
+                        onSelect={() =>
+                          store.updateUi({ editRoomId: room.id })
+                        }
+                      >
+                        <PencilSimpleIcon className="size-4" aria-hidden="true" />
+                        Edit room
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onSelect={() =>
+                          store.updateUi({ notificationRoomId: room.id })
+                        }
+                      >
+                        <BellIcon className="size-4" aria-hidden="true" />
+                        Notifications
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onSelect={() =>
+                          store.updateRoom(room.id, { pinned: !room.pinned })
+                        }
+                      >
+                        <PushPinIcon className="size-4" aria-hidden="true" />
+                        {room.pinned ? 'Unpin' : 'Pin'}
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        disabled={roomIndex <= 0}
+                        onSelect={() => store.reorderRoom(room.id, 'up')}
+                      >
+                        <ArrowUpIcon className="size-4" aria-hidden="true" />
+                        Move up
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        disabled={roomIndex >= store.rooms.length - 1}
+                        onSelect={() => store.reorderRoom(room.id, 'down')}
+                      >
+                        <ArrowDownIcon className="size-4" aria-hidden="true" />
+                        Move down
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        disabled={
+                          room.unreadCount === 0 && room.mentionCount === 0
+                        }
+                        onSelect={() =>
+                          store.updateRoom(room.id, {
+                            unreadCount: 0,
+                            mentionCount: 0,
+                          })
+                        }
+                      >
+                        <CheckCircleIcon className="size-4" aria-hidden="true" />
+                        Mark read
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              )
+            })
+          )}
+        </div>
+
+        <div className="mt-3 flex items-center justify-between pr-1">
+          <SectionLabel>Direct messages</SectionLabel>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                className="text-text-muted hover:bg-surface hover:text-text"
+                aria-label="New direct message"
+                title="New direct message"
+                data-testid="new-dm-button"
+              >
+                <PlusIcon className="size-3.5" aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="max-h-72 w-52 overflow-y-auto">
+              <DropdownMenuLabel>Start a direct message</DropdownMenuLabel>
+              {otherMembers.length === 0 ? (
+                <p className="px-1.5 py-2 text-xs text-text-muted">
+                  No members to message yet.
+                </p>
+              ) : (
+                otherMembers.map((member) => (
+                  <DropdownMenuItem key={member.id} asChild>
+                    <Link
+                      to="/dm/$memberId"
+                      params={{ memberId: member.id }}
+                      onClick={() => {
+                        store.selectDm(member.id)
+                        store.setMobileView('chat')
+                      }}
+                      data-testid={`new-dm-item-${member.id}`}
+                    >
+                      <AvatarDisc
+                        name={member.displayName}
+                        hue={member.avatarHue}
+                        size="sm"
+                      />
+                      <span className="min-w-0 flex-1 truncate">
+                        {member.displayName}
+                      </span>
+                    </Link>
+                  </DropdownMenuItem>
+                ))
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+
+        <div className="flex flex-col gap-0.5" data-testid="dm-list">
+          {sortedDmThreads.length === 0 ? (
+            <p className="px-2 py-2 text-xs text-text-muted">
+              No direct messages yet.
+            </p>
+          ) : (
+            sortedDmThreads.map((thread) => {
+              const member = membersById.get(thread.memberId)
+              const name = member?.displayName ?? thread.memberId
+              const hue = member?.avatarHue ?? hueForName(thread.memberId)
+              const lastMessage = thread.messages[thread.messages.length - 1]
+              const preview = lastMessage
+                ? `${lastMessage.senderId === store.identity.id ? 'You: ' : ''}${plainText(lastMessage.body)}`
+                : 'No messages yet'
+              const active = pathname === `/dm/${thread.memberId}`
+              return (
+                <Link
+                  key={thread.memberId}
+                  to="/dm/$memberId"
+                  params={{ memberId: thread.memberId }}
+                  onClick={() => {
+                    store.selectDm(thread.memberId)
+                    store.setMobileView('chat')
+                  }}
+                  aria-current={active ? 'page' : undefined}
+                  className={cn(
+                    'flex items-center gap-2.5 rounded-lg px-2 py-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+                    active
+                      ? 'bg-accent-soft text-link'
+                      : 'text-text hover:bg-row-hover',
+                  )}
+                  data-testid={`dm-item-${thread.memberId}`}
+                >
+                  <AvatarDisc name={name} hue={hue} />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        className={cn(
+                          'truncate text-sm font-semibold',
+                          active && 'text-link',
+                        )}
+                      >
+                        {name}
+                      </span>
+                      <span
+                        className={cn(
+                          'ml-auto shrink-0 text-[10px]',
+                          active ? 'text-link/70' : 'text-text-muted',
+                        )}
+                      >
+                        {formatRelative(thread.lastActivityAt)}
+                      </span>
+                    </span>
+                    <span className="mt-0.5 flex min-w-0 items-center gap-1.5">
+                      <span
+                        className={cn(
+                          'min-w-0 flex-1 truncate text-xs',
+                          active ? 'text-link/80' : 'text-text-muted',
+                        )}
+                      >
+                        {preview}
+                      </span>
+                      {thread.unreadCount > 0 && (
+                        <span
+                          className="min-w-4 shrink-0 rounded-full bg-link px-1 py-px text-center text-[10px] font-bold leading-tight text-white"
+                          aria-label={`${thread.unreadCount} unread`}
+                        >
+                          {thread.unreadCount}
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                </Link>
+              )
+            })
+          )}
+        </div>
+      </div>
+
+      <footer className="flex shrink-0 flex-col gap-1 border-t border-border p-2">
+        <Link
+          to="/invites"
+          onClick={() => store.setMobileView('chat')}
+          aria-current={pathname === '/invites' ? 'page' : undefined}
+          className={cn(
+            'flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+            pathname === '/invites'
+              ? 'bg-accent-soft text-link'
+              : 'text-text hover:bg-row-hover',
+          )}
+          data-testid="rail-invites-link"
+        >
+          <TrayIcon className="size-4 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">Invites</span>
+          {pendingInvites > 0 && (
+            <span
+              className="min-w-4 rounded-full bg-link px-1 py-px text-center text-[10px] font-bold leading-tight text-white"
+              aria-label={`${pendingInvites} pending`}
+            >
+              {pendingInvites}
+            </span>
+          )}
+        </Link>
+        <Link
+          to="/settings"
+          onClick={() => store.setMobileView('chat')}
+          aria-current={pathname === '/settings' ? 'page' : undefined}
+          className={cn(
+            'flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+            pathname === '/settings'
+              ? 'bg-accent-soft text-link'
+              : 'text-text hover:bg-row-hover',
+          )}
+          data-testid="rail-settings-link"
+        >
+          <GearIcon className="size-4 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">Settings</span>
+        </Link>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className="mt-1 flex w-full items-center gap-2 rounded-lg p-1.5 text-left outline-none transition-colors hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-row-hover"
+              aria-label={`Account menu for ${store.identity.displayName}`}
+              data-testid="identity-menu-button"
+            >
+              <AvatarDisc
+                name={store.identity.displayName}
+                hue={store.identity.avatarHue}
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold text-text">
+                  {store.identity.displayName}
+                </span>
+                <span className="block truncate text-xs text-text-muted">
+                  @{store.identity.shortHandle}
+                </span>
+              </span>
+              <CaretDownIcon
+                className="size-3.5 shrink-0 text-text-muted"
+                aria-hidden="true"
+              />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" sideOffset={6} className="w-56">
+            <DropdownMenuLabel className="flex flex-col">
+              <span className="truncate text-sm font-semibold text-foreground">
+                {store.identity.displayName}
+              </span>
+              <span className="truncate text-xs font-normal text-muted-foreground">
+                @{store.identity.shortHandle}
+              </span>
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => store.updateUi({ switchIdentityOpen: true })}
+              data-testid="identity-switch-button"
+            >
+              <ArrowsLeftRightIcon className="size-4" aria-hidden="true" />
+              Switch identity
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => store.updateUi({ joinWithCodeOpen: true })}
+              data-testid="identity-join-code-button"
+            >
+              <KeyIcon className="size-4" aria-hidden="true" />
+              Join with code
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem asChild>
+              <Link
+                to="/invites"
+                onClick={() => store.setMobileView('chat')}
+                data-testid="identity-invites-link"
+              >
+                <TrayIcon className="size-4" aria-hidden="true" />
+                Invites
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link
+                to="/settings"
+                onClick={() => store.setMobileView('chat')}
+                data-testid="identity-settings-link"
+              >
+                <GearIcon className="size-4" aria-hidden="true" />
+                Settings
+              </Link>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </footer>
+    </aside>
+  )
+}

@@ -1,0 +1,91 @@
+import type { ReactNode } from 'react'
+import { useRouterState } from '@tanstack/react-router'
+import { ChatCircleIcon, ListIcon, UsersIcon } from '@phosphor-icons/react'
+import { cn } from '@better-river/ui/lib/utils'
+import { useAppStore } from '#/lib/store'
+import { RoomsRail } from './rooms-rail'
+import { MembersPanel } from '#/components/members/members-panel'
+
+export function AppLayout({ children }: { children: ReactNode }) {
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const store = useAppStore()
+  const { mobileView, membersPanelOpen, setMobileView } = store
+
+  const isConversation =
+    pathname.startsWith('/room/') || pathname.startsWith('/dm/')
+  // Full-width pages (discover, invites, settings) have no members panel, so a
+  // stale "members" mobile view falls back to the page itself.
+  const mobile =
+    isConversation || mobileView === 'rooms' ? mobileView : 'chat'
+
+  const membersVisibility =
+    membersPanelOpen === true
+      ? cn(mobile === 'members' ? 'flex' : 'hidden', 'md:flex')
+      : membersPanelOpen === false
+        ? cn(mobile === 'members' ? 'flex' : 'hidden', 'md:hidden')
+        : cn(mobile === 'members' ? 'flex' : 'hidden', 'md:hidden lg:flex')
+
+  const tabs = [
+    { id: 'rooms' as const, label: 'Rooms', Icon: ListIcon },
+    { id: 'chat' as const, label: 'Chat', Icon: ChatCircleIcon },
+    { id: 'members' as const, label: 'Members', Icon: UsersIcon },
+  ]
+
+  return (
+    <div className="app-root flex h-full w-full flex-col overflow-hidden bg-bg text-text">
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <RoomsRail />
+
+        <main
+          className={cn(
+            'min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-bg md:flex',
+            mobile === 'chat' ? 'flex' : 'hidden',
+          )}
+        >
+          {children}
+        </main>
+
+        {isConversation && (
+          <aside
+            aria-label="Members"
+            className={cn(
+              'h-full min-h-0 w-full shrink-0 flex-col overflow-hidden border-border bg-panel md:w-62 md:border-l',
+              membersVisibility,
+            )}
+          >
+            <MembersPanel />
+          </aside>
+        )}
+      </div>
+
+      <nav
+        aria-label="Primary navigation"
+        className="flex h-14 shrink-0 items-stretch border-t border-border bg-panel md:hidden"
+      >
+        {tabs.map(({ id, label, Icon }) => {
+          const active = mobile === id
+          const disabled = id === 'members' && !isConversation
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setMobileView(id)}
+              disabled={disabled}
+              aria-current={active ? 'page' : undefined}
+              data-testid={`mobile-nav-${id}`}
+              className={cn(
+                'flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-40',
+                active
+                  ? 'bg-accent-soft text-link'
+                  : 'text-text-muted hover:bg-row-hover hover:text-text',
+              )}
+            >
+              <Icon className="size-5" aria-hidden="true" />
+              <span className="truncate">{label}</span>
+            </button>
+          )
+        })}
+      </nav>
+    </div>
+  )
+}

@@ -1,0 +1,76 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+/**
+ * Keeps a scrollable message list pinned to the bottom on mount / key change and
+ * when new messages arrive while the user is at the bottom (or sent a message).
+ */
+export function useStickyScroll(resetKey: string, messageCount: number, lastFromSelf: boolean) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [atBottom, setAtBottom] = useState(true)
+  const atBottomRef = useRef(true)
+  const prevKeyRef = useRef<string | null>(null)
+  const prevCountRef = useRef(messageCount)
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
+    const el = scrollRef.current
+    if (!el) return
+    el.scrollTo({ top: el.scrollHeight, behavior })
+    atBottomRef.current = true
+    setAtBottom(true)
+  }, [])
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    let shouldPin = false
+    if (prevKeyRef.current !== resetKey) {
+      prevKeyRef.current = resetKey
+      prevCountRef.current = messageCount
+      shouldPin = true
+    } else if (messageCount !== prevCountRef.current) {
+      const grew = messageCount > prevCountRef.current
+      prevCountRef.current = messageCount
+      if (grew && (atBottomRef.current || lastFromSelf)) shouldPin = true
+    }
+    if (!shouldPin) return
+    scrollToBottom('auto')
+    // Layout, web fonts and hydration can settle after the first effect pass.
+    const frame = requestAnimationFrame(() => scrollToBottom('auto'))
+    const timer = window.setTimeout(() => scrollToBottom('auto'), 120)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
+    }
+  }, [resetKey, messageCount, lastFromSelf, scrollToBottom])
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const pin = () => {
+      if (!atBottomRef.current) return
+      if (el.scrollHeight - el.scrollTop - el.clientHeight > 1) {
+        el.scrollTop = el.scrollHeight
+      }
+    }
+    const observer = new ResizeObserver(pin)
+    observer.observe(el)
+    if (el.firstElementChild) observer.observe(el.firstElementChild)
+    const frame = requestAnimationFrame(pin)
+    const timer = window.setTimeout(pin, 60)
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
+    }
+  })
+
+  const handleScroll = useCallback(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const near = el.scrollHeight - el.scrollTop - el.clientHeight < 96
+    atBottomRef.current = near
+    setAtBottom(near)
+  }, [])
+
+  return { scrollRef, atBottom, handleScroll, scrollToBottom }
+}
