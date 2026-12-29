@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { closeDiscover, openDiscover } from '@better-river/client'
 import {
   CompassIcon,
@@ -18,6 +18,7 @@ import {
 } from '@better-river/ui/components/select'
 import { useAppStore } from '#/lib/store'
 import { DiscoverRoomCard } from '#/components/discover/discover-room-card'
+import { extractRoomKey } from '#/components/invites/invite-code'
 
 export const Route = createFileRoute('/discover')({
   component: DiscoverPage,
@@ -33,9 +34,12 @@ const SORT_LABELS: Record<SortKey, string> = {
 
 function DiscoverPage() {
   const store = useAppStore()
+  const navigate = useNavigate()
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('All')
   const [sort, setSort] = useState<SortKey>('active')
+  const [openingRoom, setOpeningRoom] = useState(false)
+  const roomKeyQuery = useMemo(() => extractRoomKey(query), [query])
 
   useEffect(() => {
     openDiscover().catch(() => {
@@ -64,6 +68,7 @@ function DiscoverPage() {
       return (
         room.name.toLowerCase().includes(needle) ||
         room.description.toLowerCase().includes(needle) ||
+        room.id.toLowerCase().includes(needle) ||
         room.tags.some((tag) => tag.toLowerCase().includes(needle))
       )
     })
@@ -81,11 +86,30 @@ function DiscoverPage() {
     setCategory('All')
   }
 
+  async function openRoomByKey(roomKey: string) {
+    if (openingRoom) return
+    const existing = store.rooms.find((room) => room.id === roomKey)
+    if (!existing) {
+      setOpeningRoom(true)
+      const joinedId = await store.joinRoom(roomKey)
+      setOpeningRoom(false)
+      if (!joinedId) return
+      roomKey = joinedId
+    }
+    store.selectRoom(roomKey)
+    store.setMobileView('chat')
+    void navigate({ to: '/room/$roomId', params: { roomId: roomKey } })
+  }
+
   function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (roomKeyQuery) void openRoomByKey(roomKeyQuery)
   }
 
   const hasActiveFilters = query.trim().length > 0 || category !== 'All'
+  const showOpenRoom =
+    Boolean(roomKeyQuery) &&
+    !filteredRooms.some((room) => room.id === roomKeyQuery)
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto">
@@ -126,7 +150,7 @@ function DiscoverPage() {
             onChange={(event) => setQuery(event.target.value)}
             type="text"
             aria-label="Search rooms"
-            placeholder="Search rooms, topics, or tags…"
+            placeholder="Search rooms, topics, tags, or enter a room ID…"
             className="h-10 pr-9 pl-9 text-sm"
             data-testid="discover-search-input"
           />
@@ -142,6 +166,28 @@ function DiscoverPage() {
             </button>
           ) : null}
         </form>
+
+        {showOpenRoom && roomKeyQuery ? (
+          <button
+            type="button"
+            disabled={openingRoom}
+            onClick={() => void openRoomByKey(roomKeyQuery)}
+            className="mt-3 flex w-full items-center gap-3 rounded-xl border border-border bg-panel px-4 py-3 text-left transition-colors hover:bg-surface-hover disabled:opacity-60"
+            data-testid="discover-open-room-id"
+          >
+            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent-soft text-link">
+              <MagnifyingGlassIcon size={16} aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-text">
+                {openingRoom ? 'Opening room…' : 'Open room by ID'}
+              </span>
+              <span className="block truncate font-mono text-xs text-text-muted">
+                {roomKeyQuery}
+              </span>
+            </span>
+          </button>
+        ) : null}
 
         {store.discoverStatus === 'ready' ? (
           <>

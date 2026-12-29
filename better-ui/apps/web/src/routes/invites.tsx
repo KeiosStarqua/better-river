@@ -52,24 +52,29 @@ function InvitesPage() {
 
   async function handleOpenInvitation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const code = extractInviteCode(codeInput)
-    const roomKey = code ? null : extractRoomKey(codeInput)
-    if (!code && !roomKey) {
+    const roomKey = extractRoomKey(codeInput)
+    const code = roomKey ? null : extractInviteCode(codeInput)
+    if (!roomKey && !code) {
       setCodeError(INVALID_INVITE_MESSAGE)
       return
     }
     setCodeError(null)
-    const roomId = code
-      ? await store.acceptInvitationCode(code)
-      : await store.joinRoom(roomKey!)
+    const alreadyJoined = Boolean(
+      roomKey && store.rooms.some((room) => room.id === roomKey),
+    )
+    const roomId = roomKey
+      ? alreadyJoined
+        ? roomKey
+        : await store.joinRoom(roomKey)
+      : await store.acceptInvitationCode(code!)
     if (!roomId) {
-      setCodeError('Could not join that room. Check the invite code or link and try again.')
+      setCodeError('Could not open that room. Check the invite code, link, or room ID and try again.')
       return
     }
     setCodeInput('')
     store.selectRoom(roomId)
     store.setMobileView('chat')
-    toast.success('Joined room')
+    toast.success(alreadyJoined ? 'Opened room' : 'Joined room')
     navigate({ to: '/room/$roomId', params: { roomId } })
   }
 
@@ -176,18 +181,18 @@ function InvitesPage() {
             </div>
             <div className="min-w-0">
               <h2 id="invite-code-heading" className="text-sm font-semibold text-text">
-                Have an invite code or link?
+                Have an invite code, link, or room ID?
               </h2>
               <p className="mt-1 text-sm text-text-muted">
-                Paste an invite link or a code that starts with{' '}
-                <span className="font-mono text-xs">river-invite-</span> to open it.
+                Paste an invite link, a code that starts with{' '}
+                <span className="font-mono text-xs">river-invite-</span>, or a room ID to open it.
               </p>
             </div>
           </div>
 
           <form onSubmit={handleOpenInvitation} noValidate className="mt-4 flex flex-col gap-2">
             <Label htmlFor="invite-code-input" className="sr-only">
-              Invite code or link
+              Invite code, link, or room ID
             </Label>
             <Textarea
               id="invite-code-input"
@@ -196,7 +201,7 @@ function InvitesPage() {
                 setCodeInput(event.target.value)
                 if (codeError) setCodeError(null)
               }}
-              placeholder="river-invite-… or https://…/river-invite-…"
+              placeholder="river-invite-…, room link, or room ID"
               rows={2}
               className="font-mono text-sm"
               aria-invalid={Boolean(codeError)}

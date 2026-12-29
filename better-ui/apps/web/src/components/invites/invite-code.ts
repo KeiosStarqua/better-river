@@ -31,19 +31,43 @@ export function extractInviteCode(input: string): string | null {
   }
   if (candidate.length < MIN_CODE_LENGTH) return null
   if (!/^[1-9A-HJ-NP-Za-km-z]+$/.test(candidate)) return null
+  if (decodeBase58(candidate)?.length === ROOM_KEY_BYTES) return null
   return candidate
 }
 
 // Room owner key (32-byte Ed25519 public key, base58). Links from either
-// River's or Better River's web contract carry it as `?room=<key>`.
-const ROOM_KEY_RE = /^[1-9A-HJ-NP-Za-km-z]{32,50}$/
+// River's or Better River's web contract carry it as `?room=<key>`; the key
+// can also be pasted on its own.
+const BASE58_ALPHABET =
+  '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+const ROOM_KEY_BYTES = 32
+
+function decodeBase58(value: string): Uint8Array | null {
+  let num = 0n
+  for (const char of value) {
+    const digit = BASE58_ALPHABET.indexOf(char)
+    if (digit < 0) return null
+    num = num * 58n + BigInt(digit)
+  }
+  const bytes: number[] = []
+  while (num > 0n) {
+    bytes.push(Number(num & 0xffn))
+    num >>= 8n
+  }
+  bytes.reverse()
+  let zeros = 0
+  while (zeros < value.length && value[zeros] === '1') zeros += 1
+  return Uint8Array.from([...new Array<number>(zeros).fill(0), ...bytes])
+}
 
 export function extractRoomKey(input: string): string | null {
-  const match = input.trim().match(/[?&#]room=([^&#\s]+)/)
-  if (!match) return null
-  const candidate = percentDecode(match[1])
-  return ROOM_KEY_RE.test(candidate) ? candidate : null
+  const trimmed = input.trim()
+  if (!trimmed) return null
+  const match = trimmed.match(/[?&#]room=([^&#\s]+)/)
+  const candidate = match ? percentDecode(match[1]) : trimmed
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,50}$/.test(candidate)) return null
+  return decodeBase58(candidate)?.length === ROOM_KEY_BYTES ? candidate : null
 }
 
 export const INVALID_INVITE_MESSAGE =
-  "That doesn't look like a valid invite code or room link."
+  "That doesn't look like a valid invite code, room link, or room ID."

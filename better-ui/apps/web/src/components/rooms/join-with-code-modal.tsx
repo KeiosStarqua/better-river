@@ -29,33 +29,38 @@ function JoinCodeForm({ onClose }: { onClose: () => void }) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const extracted = extractInviteCode(code)
-    const roomKey = extracted ? null : extractRoomKey(code)
-    if (!extracted && !roomKey) {
+    const roomKey = extractRoomKey(code)
+    const extracted = roomKey ? null : extractInviteCode(code)
+    if (!roomKey && !extracted) {
       setError(INVALID_INVITE_MESSAGE)
       return
     }
     if (joining) return
     setJoining(true)
-    const roomId = extracted
-      ? await store.acceptInvitationCode(extracted)
-      : await store.joinRoom(roomKey!)
+    const alreadyJoined = Boolean(
+      roomKey && store.rooms.some((room) => room.id === roomKey),
+    )
+    const roomId = roomKey
+      ? alreadyJoined
+        ? roomKey
+        : await store.joinRoom(roomKey)
+      : await store.acceptInvitationCode(extracted!)
     setJoining(false)
     if (!roomId) {
-      setError('Could not join that room. Check the invite code and try again.')
+      setError('Could not open that room. Check the invite code, link, or room ID and try again.')
       return
     }
     onClose()
     store.selectRoom(roomId)
     store.setMobileView('chat')
-    toast.success('Joined room')
+    toast.success(alreadyJoined ? 'Opened room' : 'Joined room')
     navigate({ to: '/room/$roomId', params: { roomId } })
   }
 
   return (
     <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="join-code-input">Invite code or link</Label>
+        <Label htmlFor="join-code-input">Invite code, link, or room ID</Label>
         <Textarea
           id="join-code-input"
           value={code}
@@ -63,7 +68,7 @@ function JoinCodeForm({ onClose }: { onClose: () => void }) {
             setCode(event.target.value)
             if (error) setError(null)
           }}
-          placeholder="river-invite-… or a link containing it"
+          placeholder="river-invite-…, room link, or room ID"
           rows={3}
           className="font-mono text-sm"
           aria-invalid={Boolean(error)}
@@ -77,8 +82,8 @@ function JoinCodeForm({ onClose }: { onClose: () => void }) {
           </p>
         ) : (
           <p className="text-xs text-text-muted">
-            Paste an invite code, an invite link, or a public room link
-            containing <span className="font-mono">?room=</span>.
+            Paste an invite code or link, a public room link containing{' '}
+            <span className="font-mono">?room=</span>, or a room ID.
           </p>
         )}
       </div>
@@ -108,9 +113,9 @@ export function JoinWithCodeModal() {
     <Dialog open={open} onOpenChange={(next) => store.updateUi({ joinWithCodeOpen: next })}>
       <DialogContent className="sm:max-w-md" data-testid="join-with-code-modal">
         <DialogHeader>
-          <DialogTitle>Join with an invite code</DialogTitle>
+          <DialogTitle>Join or open a room</DialogTitle>
           <DialogDescription>
-            Paste an invitation link or code that someone shared with you.
+            Paste an invitation, a room link, or a room ID.
           </DialogDescription>
         </DialogHeader>
         {open ? <JoinCodeForm onClose={close} /> : null}

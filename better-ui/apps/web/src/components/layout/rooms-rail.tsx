@@ -44,6 +44,7 @@ import { isSortable, useSortable } from '@dnd-kit/react/sortable'
 import { cn } from '@better-river/ui/lib/utils'
 import { useAppStore } from '#/lib/store'
 import type { Member, SyncStatus, ThemeMode } from '#/lib/types'
+import { extractRoomKey } from '#/components/invites/invite-code'
 import { avatarStyle, formatRelative, hueForName, initials } from '#/lib/format'
 
 const CONNECTION_ORDER: SyncStatus[] = [
@@ -153,6 +154,7 @@ export function RoomsRail() {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
+  const [openingRoom, setOpeningRoom] = useState(false)
   const [mentionsOpen, setMentionsOpen] = useState(false)
 
   // Sync the store's theme state with the preference the root script applied.
@@ -188,15 +190,37 @@ export function RoomsRail() {
     [store.invitations],
   )
 
+  const roomKeyQuery = useMemo(() => extractRoomKey(query), [query])
+  const roomKeyJoined = roomKeyQuery
+    ? store.rooms.some((room) => room.id === roomKeyQuery)
+    : false
+
   const filteredRooms = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return store.rooms
     return store.rooms.filter(
       (room) =>
         room.name.toLowerCase().includes(q) ||
-        room.description.toLowerCase().includes(q),
+        room.description.toLowerCase().includes(q) ||
+        room.id.toLowerCase().includes(q),
     )
   }, [query, store.rooms])
+
+  async function openRoomByKey(roomKey: string) {
+    if (openingRoom) return
+    const existing = store.rooms.find((room) => room.id === roomKey)
+    if (!existing) {
+      setOpeningRoom(true)
+      const joinedId = await store.joinRoom(roomKey)
+      setOpeningRoom(false)
+      if (!joinedId) return
+      roomKey = joinedId
+    }
+    setQuery('')
+    store.selectRoom(roomKey)
+    store.setMobileView('chat')
+    void navigate({ to: '/room/$roomId', params: { roomId: roomKey } })
+  }
 
   const { membersById, otherMembers } = useMemo(() => {
     const byId = new Map<string, Member>()
@@ -433,8 +457,14 @@ export function RoomsRail() {
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search rooms"
-            aria-label="Search rooms"
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && roomKeyQuery) {
+                event.preventDefault()
+                void openRoomByKey(roomKeyQuery)
+              }
+            }}
+            placeholder="Search rooms or enter a room ID"
+            aria-label="Search rooms or enter a room ID"
             className="h-8 bg-panel pl-8 pr-7 text-xs"
             data-testid="room-search-input"
           />
@@ -454,7 +484,30 @@ export function RoomsRail() {
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         <SectionLabel>Rooms</SectionLabel>
         <div data-testid="room-list" className="flex flex-col gap-0.5">
-          {store.rooms.length === 0 ? (
+          {roomKeyQuery && !roomKeyJoined ? (
+            <button
+              type="button"
+              disabled={openingRoom}
+              onClick={() => void openRoomByKey(roomKeyQuery)}
+              className="mx-1 flex items-center gap-2 rounded-lg border border-border bg-panel px-3 py-2 text-left text-xs text-text transition-colors hover:bg-surface-hover disabled:opacity-60"
+              data-testid="room-search-open-room"
+            >
+              <AvatarDisc
+                name={roomKeyQuery.slice(0, 2)}
+                hue={hueForName(roomKeyQuery)}
+                size="sm"
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold">
+                  {openingRoom ? 'Opening room…' : 'Open room'}
+                </span>
+                <span className="block truncate font-mono text-[10px] text-text-muted">
+                  {roomKeyQuery}
+                </span>
+              </span>
+            </button>
+          ) : null}
+          {store.rooms.length === 0 && !roomKeyQuery ? (
             <div className="mx-1 rounded-lg border border-dashed border-border px-3 py-5 text-center">
               <p className="text-sm font-semibold text-text">No rooms yet</p>
               <p className="mt-1 text-xs text-text-muted">
@@ -475,7 +528,7 @@ export function RoomsRail() {
                 </Link>
               </Button>
             </div>
-          ) : filteredRooms.length === 0 ? (
+          ) : filteredRooms.length === 0 && !roomKeyQuery ? (
             <div className="mx-1 rounded-lg px-3 py-5 text-center">
               <p className="text-xs text-text-muted">
                 No rooms match your search
