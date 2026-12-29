@@ -3877,24 +3877,40 @@ pub(crate) async fn adopt_older_identity(
 }
 
 /// Add a newly invited member with its member_info and join event to `state`.
-/// A rejected delta leaves `state` untouched.
+/// `inviter_rejoin` restores an inviter the room pruned (with its invite
+/// chain) so the new member's chain reaches the owner. A rejected delta leaves
+/// `state` untouched, and an identity the room does not admit is an error.
 fn add_invited_member_to_state(
     state: &mut river_core::room_state::ChatRoomStateV1,
     params: &ChatRoomParametersV1,
+    inviter_rejoin: Option<river_core::room_state::member::MembersDelta>,
     authorized_member: &AuthorizedMember,
     member_info: &river_core::room_state::member_info::AuthorizedMemberInfo,
     join_event: &river_core::room_state::message::AuthorizedMessageV1,
 ) -> Result<(), String> {
+    let mut added = inviter_rejoin
+        .map(|delta| delta.into_added())
+        .unwrap_or_default();
+    added.push(authorized_member.clone());
     let mut next = state.clone();
     let delta = river_core::room_state::ChatRoomStateV1Delta {
-        members: Some(river_core::room_state::member::MembersDelta::new(vec![
-            authorized_member.clone(),
-        ])),
+        members: Some(river_core::room_state::member::MembersDelta::new(added)),
         member_info: Some(vec![member_info.clone()]),
         recent_messages: Some(vec![join_event.clone()]),
         ..Default::default()
     };
     next.apply_delta(state, params, &Some(delta))?;
+    if !next
+        .members
+        .members
+        .iter()
+        .any(|m| m.member.member_vk == authorized_member.member.member_vk)
+    {
+        return Err(
+            "Your current identity isn't accepted as a member here, so it can't create a new identity. Switch to a member identity or rejoin the room first."
+                .into(),
+        );
+    }
     *state = next;
     Ok(())
 }
@@ -3928,6 +3944,21 @@ pub(crate) async fn create_new_identity_in_room(
             "Newcomers can't create a new identity yet. Once a member sponsors you, you can."
                 .into(),
         );
+    }
+    match current.can_participate() {
+        Ok(()) => {}
+        Err(crate::room_data::SendMessageError::UserBanned) => {
+            return Err(
+                "Your current identity is banned from this room, so it can't create a new identity."
+                    .into(),
+            );
+        }
+        Err(_) => {
+            return Err(
+                "Your current identity isn't a member of this room, so it can't create a new identity. Switch to a member identity or rejoin the room first."
+                    .into(),
+            );
+        }
     }
     let config = &current.room_state.configuration.configuration;
     if current.room_state.members.members.len() >= config.max_members {
@@ -4040,12 +4071,14 @@ pub(crate) async fn create_new_identity_in_room(
         return Err("The current identity could not be saved, so nothing was created.".into());
     }
 
-    let (tx, rx) = futures::channel::oneshot::channel();
+    let (tx, rx) = futures::channel::oneshot::channel::<Result<(), String>>();
     let commit_sk = new_sk.clone();
     let member_for_state = authorized_member.clone();
     let info_for_state = member_info.clone();
     let join_for_state = join_event.clone();
     let name_for_state = name.clone();
+    let commit_error = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
+    let commit_error_in_apply = commit_error.clone();
     commit_identity(
         owner,
         commit_sk,
@@ -4057,14 +4090,18 @@ pub(crate) async fn create_new_identity_in_room(
             }
             let params = ChatRoomParametersV1 { owner };
             let mut next_state = existing.room_state.clone();
-            add_invited_member_to_state(
+            let inviter_rejoin = existing.build_rejoin_delta().0;
+            if let Err(e) = add_invited_member_to_state(
                 &mut next_state,
                 &params,
+                inviter_rejoin,
                 &member_for_state,
                 &info_for_state,
                 &join_for_state,
-            )
-            .ok()?;
+            ) {
+                *commit_error_in_apply.borrow_mut() = Some(e);
+                return None;
+            }
             let invite_chain = next_state
                 .members
                 .get_invite_chain(&member_for_state, &params)
@@ -4085,14 +4122,21 @@ pub(crate) async fn create_new_identity_in_room(
             Some((true, existing.build_member_info_heal(&existing.room_state)))
         },
         move |applied| {
-            let _ = tx.send(applied);
+            let result = if applied {
+                Ok(())
+            } else {
+                Err(commit_error.borrow().clone().unwrap_or_else(|| {
+                    "Your identity in that room changed meanwhile, so no new identity was created."
+                        .into()
+                }))
+            };
+            let _ = tx.send(result);
         },
     );
     match rx.await {
-        Ok(true) => Ok((new_vk, name)),
-        _ => Err(
-            "Your identity in that room changed meanwhile, so no new identity was created.".into(),
-        ),
+        Ok(Ok(())) => Ok((new_vk, name)),
+        Ok(Err(e)) => Err(e),
+        Err(_) => Err("The room is no longer open.".into()),
     }
 }
 
@@ -4650,7 +4694,7 @@ mod tests {
             &new_sk,
         );
 
-        add_invited_member_to_state(&mut room.room_state, &params, &member, &info, &join)
+        add_invited_member_to_state(&mut room.room_state, &params, None, &member, &info, &join)
             .expect("the room accepts the invited identity");
         assert!(room
             .room_state
@@ -4678,6 +4722,102 @@ mod tests {
                 .is_empty(),
             "invited directly by the owner, so the chain holds no intermediate member"
         );
+    }
+
+    #[test]
+    fn a_new_identity_carries_its_pruned_inviters_chain_and_refuses_an_unadmitted_one() {
+        use river_core::room_state::configuration::{AuthorizedConfigurationV1, Configuration};
+        use river_core::room_state::member::{AuthorizedMember, Member, MembersDelta};
+        use river_core::room_state::member_info::{AuthorizedMemberInfo, MemberInfo};
+        use river_core::room_state::message::{AuthorizedMessageV1, MessageV1, RoomMessageBody};
+        use river_core::room_state::privacy::SealedBytes;
+
+        let owner_sk = SigningKey::from_bytes(&[73u8; 32]);
+        let owner = owner_sk.verifying_key();
+        let inviter_sk = SigningKey::from_bytes(&[74u8; 32]);
+        let inviter_vk = inviter_sk.verifying_key();
+        let new_sk = SigningKey::from_bytes(&[75u8; 32]);
+        let new_vk = new_sk.verifying_key();
+        let params = ChatRoomParametersV1 { owner };
+        let mut room = crate::room_data::test_minimal_room_data(owner);
+        room.room_state.configuration = AuthorizedConfigurationV1::new(
+            Configuration {
+                owner_member_id: owner.into(),
+                ..Default::default()
+            },
+            &owner_sk,
+        );
+        // The inviter's record was pruned from the room; its proof is kept
+        // locally, so creating a new identity has to put the chain back.
+        let inviter = AuthorizedMember::new(
+            Member {
+                owner_member_id: owner.into(),
+                invited_by: owner.into(),
+                member_vk: inviter_vk,
+            },
+            &owner_sk,
+        );
+        let new_member = AuthorizedMember::new(
+            Member {
+                owner_member_id: owner.into(),
+                invited_by: MemberId::from(&inviter_vk),
+                member_vk: new_vk,
+            },
+            &inviter_sk,
+        );
+        let info = AuthorizedMemberInfo::new_with_member_key(
+            MemberInfo {
+                member_id: MemberId::from(&new_vk),
+                version: 0,
+                preferred_nickname: SealedBytes::public(b"New Me".to_vec()),
+                deputies: Vec::new(),
+                kem_public_key: None,
+            },
+            &new_sk,
+        );
+        let join = AuthorizedMessageV1::new(
+            MessageV1 {
+                room_owner: owner.into(),
+                author: MemberId::from(&new_vk),
+                content: RoomMessageBody::join_event(),
+                time: crate::util::get_current_system_time().into(),
+            },
+            &new_sk,
+        );
+
+        let mut without = room.room_state.clone();
+        let err =
+            add_invited_member_to_state(&mut without, &params, None, &new_member, &info, &join)
+                .unwrap_err();
+        assert!(err.contains("isn't accepted as a member"), "{err}");
+        assert!(without.members.members.is_empty());
+
+        let mut with = room.room_state.clone();
+        add_invited_member_to_state(
+            &mut with,
+            &params,
+            Some(MembersDelta::new(vec![inviter.clone()])),
+            &new_member,
+            &info,
+            &join,
+        )
+        .expect("the inviter chain lets the room admit the new identity");
+        assert!(with
+            .members
+            .members
+            .iter()
+            .any(|m| m.member.member_vk == new_vk));
+        assert!(with
+            .members
+            .members
+            .iter()
+            .any(|m| m.member.member_vk == inviter_vk));
+        let chain = with.members.get_invite_chain(&new_member, &params).unwrap();
+        assert!(chain.iter().any(|m| m.member.member_vk == inviter_vk));
+        assert!(with
+            .member_info
+            .canonical(MemberId::from(&new_vk))
+            .is_some());
     }
 
     /// freenet/river#1219: what the identity-import dialog shows for each
