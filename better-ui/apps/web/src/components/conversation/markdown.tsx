@@ -494,7 +494,7 @@ export function Markdown({ text, members, onMentionClick, className }: MarkdownP
   return (
     <div
       className={cn(
-        'river-prose max-w-none text-sm leading-relaxed text-text-message break-words',
+        'river-prose max-w-none text-sm leading-[22px] text-text-message break-words',
         className,
       )}
     >

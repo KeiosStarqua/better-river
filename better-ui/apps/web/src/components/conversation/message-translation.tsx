@@ -36,7 +36,7 @@ export function MessageTranslationStatus({
       <div
         data-testid={`${testIdPrefix}-translation-status-${messageId}`}
         className={cn(
-          'mt-1 flex flex-wrap items-center gap-1 text-[11px] text-text-muted',
+          'mt-1 flex flex-wrap items-center gap-1 text-[12px] text-text-muted',
           className,
         )}
       >
@@ -59,7 +59,7 @@ export function MessageTranslationStatus({
       <div
         data-testid={`${testIdPrefix}-translation-activation-${messageId}`}
         className={cn(
-          'mt-1 flex items-center gap-1 text-[11px] text-text-muted',
+          'mt-1 flex items-center gap-1 text-[12px] text-text-muted',
           className,
         )}
       >
@@ -82,7 +82,7 @@ export function MessageTranslationStatus({
       <div
         data-testid={`${testIdPrefix}-translation-error-${messageId}`}
         className={cn(
-          'mt-1 flex items-center gap-1 text-[11px] text-text-muted',
+          'mt-1 flex items-center gap-1 text-[12px] text-text-muted',
           className,
         )}
       >
@@ -105,7 +105,7 @@ export function MessageTranslationStatus({
       <div
         data-testid={`${testIdPrefix}-translation-progress-${messageId}`}
         className={cn(
-          'mt-1 inline-flex items-center gap-1 text-[11px] text-text-muted',
+          'mt-1 inline-flex items-center gap-1 text-[12px] text-text-muted',
           className,
         )}
       >

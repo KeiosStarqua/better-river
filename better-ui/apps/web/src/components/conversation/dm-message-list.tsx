@@ -51,7 +51,7 @@ function DmMessageRow({
         <DmInviteCard message={message} />
         <div
           className={cn(
-            'mt-1 flex items-center gap-1.5 text-[10px] text-text-muted',
+            'mt-1 flex items-center gap-1.5 text-[11px] text-text-muted',
             isSelf ? 'justify-end' : 'justify-start',
           )}
         >
@@ -78,7 +78,7 @@ function DmMessageRow({
     >
       <div
         className={cn(
-          'max-w-[78%] rounded-2xl border px-3.5 py-2 text-sm leading-relaxed break-words text-text',
+          'max-w-[78%] rounded-2xl border px-3.5 py-2 text-sm leading-[22px] break-words text-text',
           isSelf
             ? 'rounded-br-md border-link/25 bg-accent-soft'
             : 'rounded-bl-md border-border bg-surface',
@@ -93,7 +93,7 @@ function DmMessageRow({
       </div>
       <div
         className={cn(
-          'mt-1 flex items-center gap-1.5 text-[10px] text-text-muted',
+          'mt-1 flex items-center gap-1.5 text-[11px] text-text-muted',
           isSelf ? 'justify-end' : 'justify-start',
         )}
       >

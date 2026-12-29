@@ -222,7 +222,7 @@ export function SwitchIdentityModal() {
                       {current ? (
                         <Badge
                           variant="secondary"
-                          className="h-4 shrink-0 px-1.5 text-[10px]"
+                          className="h-4 shrink-0 px-1.5 text-[11px]"
                         >
                           Current
                         </Badge>
@@ -230,7 +230,7 @@ export function SwitchIdentityModal() {
                       {!identity.isMember ? (
                         <Badge
                           variant="outline"
-                          className="h-4 shrink-0 px-1.5 text-[10px] text-warning-text"
+                          className="h-4 shrink-0 px-1.5 text-[11px] text-warning-text"
                           data-testid={`identity-not-member-${identity.id}`}
                         >
                           Not in room

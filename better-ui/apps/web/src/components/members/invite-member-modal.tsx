@@ -92,7 +92,7 @@ export function InviteMemberModal() {
           <MemberAvatar name={room.name} hue={room.avatarHue} size="md" />
           <div className="min-w-0">
             <p className="truncate text-sm font-medium text-text">{room.name}</p>
-            <p className="mt-0.5 text-[11px] text-text-muted">
+            <p className="mt-0.5 text-[12px] text-text-muted">
               {privacyLabel(room.privacy)}
               <span className="mx-1.5" aria-hidden="true">
                 ·

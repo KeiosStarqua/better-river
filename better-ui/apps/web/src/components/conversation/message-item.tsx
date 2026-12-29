@@ -214,7 +214,7 @@ function ChatMessageItem({
           <time
             dateTime={new Date(message.timestamp).toISOString()}
             title={formatDateTime(message.timestamp)}
-            className="text-[10px] leading-5 text-text-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+            className="text-[11px] leading-5 text-text-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
           >
             {formatTime(message.timestamp)}
           </time>
@@ -247,7 +247,7 @@ function ChatMessageItem({
             <time
               dateTime={new Date(message.timestamp).toISOString()}
               title={formatDateTime(message.timestamp)}
-              className="text-[11px] text-text-muted"
+              className="text-[12px] text-text-muted"
             >
               {formatTime(message.timestamp)}
             </time>
@@ -326,7 +326,7 @@ function ChatMessageItem({
           <span
             role="status"
             data-testid={`message-sending-${message.id}`}
-            className="mt-1 inline-flex items-center gap-1 text-[11px] text-text-muted"
+            className="mt-1 inline-flex items-center gap-1 text-[12px] text-text-muted"
           >
             <SpinnerGapIcon className="size-3 animate-spin" aria-hidden="true" />
             Sending…
@@ -335,7 +335,7 @@ function ChatMessageItem({
         {message.state === 'failed' && (
           <span
             data-testid={`message-failed-${message.id}`}
-            className="mt-1 inline-flex flex-wrap items-center gap-1 text-[11px] text-danger-text"
+            className="mt-1 inline-flex flex-wrap items-center gap-1 text-[12px] text-danger-text"
           >
             <WarningCircleIcon className="size-3.5" aria-hidden="true" />
             <span title={message.error ?? undefined}>

@@ -121,11 +121,11 @@ function PublicRoomPage() {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
               <h1 className="truncate text-sm font-semibold text-text">{room.name}</h1>
-              <span className="inline-flex h-5 items-center gap-1 rounded-full border border-border bg-surface px-1.5 text-[11px] font-medium text-text-secondary">
+              <span className="inline-flex h-5 items-center gap-1 rounded-full border border-border bg-surface px-1.5 text-[12px] font-medium text-text-secondary">
                 <GlobeIcon className="size-3" aria-hidden="true" />
                 Public
               </span>
-              <span className="inline-flex h-5 items-center gap-1 rounded-full border border-border bg-surface px-1.5 text-[11px] font-medium text-text-secondary">
+              <span className="inline-flex h-5 items-center gap-1 rounded-full border border-border bg-surface px-1.5 text-[12px] font-medium text-text-secondary">
                 <UsersIcon className="size-3" aria-hidden="true" />
                 {room.memberCount}
               </span>
@@ -170,7 +170,7 @@ function PublicRoomPage() {
           </div>
         </header>
 
-        <div className="flex shrink-0 items-center justify-center gap-1.5 border-b border-border bg-surface/40 px-3 py-1.5 text-[11px] text-text-muted">
+        <div className="flex shrink-0 items-center justify-center gap-1.5 border-b border-border bg-surface/40 px-3 py-1.5 text-[12px] text-text-muted">
           <LockIcon className="size-3" aria-hidden="true" />
           Read-only view. Join this room to send messages and react.
         </div>
@@ -201,7 +201,7 @@ function PublicRoomPage() {
                     <span className="block truncate text-sm text-text">
                       {member.displayName}
                     </span>
-                    <span className="block truncate text-[10px] text-text-muted">
+                    <span className="block truncate text-[11px] text-text-muted">
                       @{member.shortHandle}
                     </span>
                   </span>

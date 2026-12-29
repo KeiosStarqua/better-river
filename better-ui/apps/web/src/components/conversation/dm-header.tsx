@@ -75,10 +75,10 @@ export function DmHeader({ member, backRoomId }: DmHeaderProps) {
           <span className="truncate text-xs text-text-muted">@{member.shortHandle}</span>
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="text-[11px] text-text-muted">
+          <span className="text-[12px] text-text-muted">
             {presenceLabel(member.presence)}
           </span>
-          <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium text-text-secondary">
+          <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-1.5 py-0.5 text-[11px] font-medium text-text-secondary">
             <LockIcon className="size-2.5" aria-hidden="true" />
             End-to-end encrypted
           </span>

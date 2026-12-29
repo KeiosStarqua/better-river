@@ -116,7 +116,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
               aria-current={active ? 'page' : undefined}
               data-testid={`mobile-nav-${id}`}
               className={cn(
-                'flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-40',
+                'flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-40',
                 active
                   ? 'bg-accent-soft text-link'
                   : 'text-text-muted hover:bg-row-hover hover:text-text',

@@ -53,7 +53,7 @@ export function ProfileSection() {
           <p className="flex items-center gap-1.5 text-sm font-medium text-text">
             <span className="truncate">{store.identity.displayName}</span>
             {store.identity.isOwner ? (
-              <Badge variant="secondary" className="h-4 shrink-0 px-1.5 text-[10px]">
+              <Badge variant="secondary" className="h-4 shrink-0 px-1.5 text-[11px]">
                 Owner
               </Badge>
             ) : null}

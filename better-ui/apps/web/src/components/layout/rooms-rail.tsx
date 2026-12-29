@@ -93,7 +93,7 @@ function AvatarDisc({
       aria-hidden="true"
       className={cn(
         'flex shrink-0 items-center justify-center rounded-lg font-bold',
-        size === 'md' ? 'h-8 w-8 text-xs' : 'h-6 w-6 text-[10px]',
+        size === 'md' ? 'h-8 w-8 text-xs' : 'h-6 w-6 text-[11px]',
       )}
       style={avatarStyle(hue)}
     >
@@ -137,7 +137,7 @@ function SortableRoom({
 
 function SectionLabel({ children }: { children: ReactNode }) {
   return (
-    <h2 className="px-2 pb-1 pt-2 text-[11px] font-bold uppercase tracking-wide text-text-muted">
+    <h2 className="px-2 pb-1 pt-2 text-[12px] font-bold uppercase tracking-wide text-text-muted">
       {children}
     </h2>
   )
@@ -303,7 +303,7 @@ export function RoomsRail() {
             alt=""
             className="h-7 w-7 shrink-0"
           />
-          <span className="min-w-0 flex-1 truncate text-[15px] font-black tracking-tight text-text">
+          <span className="min-w-0 flex-1 truncate text-lg font-black tracking-tight text-text">
             Better River
           </span>
           <Button
@@ -335,7 +335,7 @@ export function RoomsRail() {
                 <BellIcon className="size-4" aria-hidden="true" />
                 {unreadMentions.length > 0 && (
                   <span
-                    className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold leading-none text-white"
+                    className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[11px] font-bold leading-none text-white"
                     aria-hidden="true"
                   >
                     {unreadMentions.length > 9 ? '9+' : unreadMentions.length}
@@ -390,10 +390,10 @@ export function RoomsRail() {
                             <span className="truncate text-xs font-semibold text-text">
                               {mention.authorName}
                             </span>
-                            <span className="truncate text-[11px] text-text-muted">
+                            <span className="truncate text-[12px] text-text-muted">
                               {mention.roomName}
                             </span>
-                            <span className="ml-auto shrink-0 text-[10px] text-text-muted">
+                            <span className="ml-auto shrink-0 text-[11px] text-text-muted">
                               {formatRelative(mention.timestamp)}
                             </span>
                           </span>
@@ -514,7 +514,7 @@ export function RoomsRail() {
                 <span className="block font-semibold">
                   {openingRoom ? 'Opening room…' : 'Open room'}
                 </span>
-                <span className="block truncate font-mono text-[10px] text-text-muted">
+                <span className="block truncate font-mono text-[11px] text-text-muted">
                   {roomKeyQuery}
                 </span>
               </span>
@@ -644,7 +644,7 @@ export function RoomsRail() {
                         </span>
                         {room.mentionCount > 0 && (
                           <span
-                            className="shrink-0 rounded-full bg-danger px-1.5 py-px text-[10px] font-bold leading-tight text-white"
+                            className="shrink-0 rounded-full bg-danger px-1.5 py-px text-[11px] font-bold leading-tight text-white"
                             aria-label={`${room.mentionCount} mentions`}
                           >
                             @{room.mentionCount}
@@ -652,7 +652,7 @@ export function RoomsRail() {
                         )}
                         {room.unreadCount > 0 && (
                           <span
-                            className="min-w-4 shrink-0 rounded-full bg-link px-1 py-px text-center text-[10px] font-bold leading-tight text-white"
+                            className="min-w-4 shrink-0 rounded-full bg-link px-1 py-px text-center text-[11px] font-bold leading-tight text-white"
                             aria-label={`${room.unreadCount} unread`}
                           >
                             {room.unreadCount}
@@ -660,7 +660,7 @@ export function RoomsRail() {
                         )}
                         <span
                           className={cn(
-                            'shrink-0 text-[10px]',
+                            'shrink-0 text-[11px]',
                             active ? 'text-link/70' : 'text-text-muted',
                           )}
                         >
@@ -848,7 +848,7 @@ export function RoomsRail() {
                         </span>
                         <span
                           className={cn(
-                            'ml-auto shrink-0 text-[10px]',
+                            'ml-auto shrink-0 text-[11px]',
                             active ? 'text-link/70' : 'text-text-muted',
                           )}
                         >
@@ -866,7 +866,7 @@ export function RoomsRail() {
                         </span>
                         {thread.unreadCount > 0 && (
                           <span
-                            className="min-w-4 shrink-0 rounded-full bg-link px-1 py-px text-center text-[10px] font-bold leading-tight text-white"
+                            className="min-w-4 shrink-0 rounded-full bg-link px-1 py-px text-center text-[11px] font-bold leading-tight text-white"
                             aria-label={`${thread.unreadCount} unread`}
                           >
                             {thread.unreadCount}
@@ -929,7 +929,7 @@ export function RoomsRail() {
                           type="button"
                           data-testid={`dm-unarchive-${thread.memberId}`}
                           onClick={() => store.unarchiveDmThread(thread.roomId, thread.memberId)}
-                          className="shrink-0 rounded px-1.5 py-0.5 text-[10px] text-text-muted hover:bg-surface hover:text-text"
+                          className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-text-muted hover:bg-surface hover:text-text"
                         >
                           Un-archive
                         </button>
@@ -960,7 +960,7 @@ export function RoomsRail() {
           <span className="min-w-0 flex-1 truncate">Invites</span>
           {pendingInvites > 0 && (
             <span
-              className="min-w-4 rounded-full bg-link px-1 py-px text-center text-[10px] font-bold leading-tight text-white"
+              className="min-w-4 rounded-full bg-link px-1 py-px text-center text-[11px] font-bold leading-tight text-white"
               aria-label={`${pendingInvites} pending`}
             >
               {pendingInvites}

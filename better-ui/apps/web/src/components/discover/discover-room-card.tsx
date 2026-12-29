@@ -62,7 +62,7 @@ export function DiscoverRoomCard({ room }: { room: DiscoverRoom }) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="min-w-0 truncate text-sm font-semibold text-text">{room.name}</h2>
-            <Badge variant="secondary" className="h-auto rounded-full px-2 py-0.5 text-[11px] font-medium">
+            <Badge variant="secondary" className="h-auto rounded-full px-2 py-0.5 text-[12px] font-medium">
               {room.featured ? 'Featured' : 'Public'}
             </Badge>
           </div>
@@ -74,7 +74,7 @@ export function DiscoverRoomCard({ room }: { room: DiscoverRoom }) {
         <ul className="flex flex-wrap gap-1.5" aria-label="Room tags">
           {room.tags.map((tag) => (
             <li key={tag}>
-              <span className="inline-flex rounded-md border border-border bg-surface px-1.5 py-0.5 text-[11px] text-text-muted">
+              <span className="inline-flex rounded-md border border-border bg-surface px-1.5 py-0.5 text-[12px] text-text-muted">
                 #{tag}
               </span>
             </li>

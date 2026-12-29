@@ -11,6 +11,16 @@
 
 /* River design tokens (ported from ui/assets/tailwind.css). */
 :root {
+  /* River's type scale: 15px reading text, 13px supporting text. Arc's
+   * foundation.css defaults (13/14/15px) kept Better River a step smaller. */
+  --text-xs: 0.8125rem;
+  --text-sm: 0.9375rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 1.875rem;
+
   --river-bg: #f5f5f7;
   --river-panel: #ffffff;
   --river-surface: #ebebeb;

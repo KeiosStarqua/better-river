@@ -129,7 +129,7 @@ function InvitesPage() {
             <TabsTrigger value="pending" className="flex-1 sm:flex-none sm:px-3" data-testid="invites-tab-pending">
               Pending
               {pending.length > 0 ? (
-                <span className="ml-1 inline-flex min-w-4 items-center justify-center rounded-full bg-accent-soft px-1 text-[11px] font-medium text-link">
+                <span className="ml-1 inline-flex min-w-4 items-center justify-center rounded-full bg-accent-soft px-1 text-[12px] font-medium text-link">
                   {pending.length}
                 </span>
               ) : null}

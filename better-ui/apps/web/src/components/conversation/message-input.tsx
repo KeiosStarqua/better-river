@@ -256,7 +256,7 @@ export function MessageInput({
                 >
                   <span
                     aria-hidden="true"
-                    className="flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold"
+                    className="flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold"
                     style={avatarStyle(member.avatarHue)}
                   >
                     {initials(member.displayName)}
@@ -317,7 +317,7 @@ export function MessageInput({
               composingRef.current = false
               syncMention(event.currentTarget)
             }}
-            className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-1 py-1.5 text-sm leading-relaxed text-text outline-none placeholder:text-text-muted"
+            className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-1 py-1.5 text-sm leading-6 text-text outline-none placeholder:text-text-muted"
           />
 
           <button
@@ -331,7 +331,7 @@ export function MessageInput({
           </button>
         </div>
 
-        <p className="mt-1.5 hidden px-1 text-[11px] text-text-muted sm:block">
+        <p className="mt-1.5 hidden px-1 text-[12px] text-text-muted sm:block">
           Enter to send · Shift+Enter for newline
         </p>
       </form>

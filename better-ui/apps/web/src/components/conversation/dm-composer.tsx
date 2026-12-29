@@ -98,7 +98,7 @@ export function DmComposer({ memberId, memberName }: DmComposerProps) {
           onCompositionEnd={() => {
             composingRef.current = false
           }}
-          className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-1 py-1.5 text-sm leading-relaxed text-text outline-none placeholder:text-text-muted"
+          className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-1 py-1.5 text-sm leading-6 text-text outline-none placeholder:text-text-muted"
         />
         <button
           type="submit"
@@ -110,7 +110,7 @@ export function DmComposer({ memberId, memberName }: DmComposerProps) {
           <PaperPlaneRightIcon className="size-4" weight="fill" aria-hidden="true" />
         </button>
       </div>
-      <p className="mt-1.5 hidden px-1 text-[11px] text-text-muted sm:block">
+      <p className="mt-1.5 hidden px-1 text-[12px] text-text-muted sm:block">
         Enter to send · Shift+Enter for newline
       </p>
     </form>

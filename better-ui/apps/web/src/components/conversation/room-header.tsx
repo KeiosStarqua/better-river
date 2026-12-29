@@ -77,7 +77,7 @@ export function RoomHeader({ room }: { room: Room }) {
 
           <span
             className={cn(
-              'inline-flex h-5 items-center gap-1 rounded-full border px-1.5 text-[11px] font-medium',
+              'inline-flex h-5 items-center gap-1 rounded-full border px-1.5 text-[12px] font-medium',
               isPrivate
                 ? 'border-link/25 bg-accent-soft text-link'
                 : 'border-border bg-surface text-text-secondary',
@@ -92,7 +92,7 @@ export function RoomHeader({ room }: { room: Room }) {
           </span>
 
           {room.admission !== 'open' && (
-            <span className="hidden h-5 items-center rounded-full border border-border bg-surface px-1.5 text-[11px] font-medium text-text-secondary sm:inline-flex">
+            <span className="hidden h-5 items-center rounded-full border border-border bg-surface px-1.5 text-[12px] font-medium text-text-secondary sm:inline-flex">
               {admissionLabel(room.admission)}
             </span>
           )}
@@ -103,7 +103,7 @@ export function RoomHeader({ room }: { room: Room }) {
             aria-pressed={membersOpen}
             data-testid="room-members-button"
             className={cn(
-              'inline-flex h-5 items-center gap-1 rounded-full border px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+              'inline-flex h-5 items-center gap-1 rounded-full border px-1.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
               membersOpen
                 ? 'border-link/30 bg-accent-soft text-link'
                 : 'border-border bg-surface text-text-secondary hover:bg-surface-hover hover:text-text',

@@ -133,14 +133,14 @@ export function MemberInfoModal() {
             <DialogTitle className="flex flex-wrap items-center justify-center gap-1.5 text-lg font-semibold leading-tight text-text">
               <span className="min-w-0 break-words">{member.displayName}</span>
               {member.isOwner ? (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-warning-bg px-2 py-0.5 text-[11px] font-medium text-warning-text">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-warning-bg px-2 py-0.5 text-[12px] font-medium text-warning-text">
                   <CrownIcon className="size-3" weight="fill" aria-hidden="true" />
                   Owner
                 </span>
               ) : null}
               {member.isDeputy ? (
                 <span
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] font-medium text-text-secondary"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[12px] font-medium text-text-secondary"
                   data-testid="member-info-deputy-badge"
                 >
                   <ShieldCheckIcon className="size-3" aria-hidden="true" />
@@ -153,13 +153,13 @@ export function MemberInfoModal() {
                   title={warning.tooltip}
                   aria-label={warning.tooltip}
                   data-testid="member-info-impersonation-tag"
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-warning/50 bg-warning-bg px-2 py-0.5 text-[11px] font-medium text-warning-text"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-warning/50 bg-warning-bg px-2 py-0.5 text-[12px] font-medium text-warning-text"
                 >
                   {IMPERSONATION_WARNING_GLYPH} {warning.label}
                 </span>
               ) : null}
               {isSelf ? (
-                <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-link">
+                <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[12px] font-medium text-link">
                   You
                 </span>
               ) : null}

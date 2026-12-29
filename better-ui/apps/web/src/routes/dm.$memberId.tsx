@@ -120,7 +120,7 @@ function DmPage() {
       <div className="shrink-0 border-t border-border bg-panel px-3 py-3 sm:px-4">
         <p
           data-testid="dm-encryption-note"
-          className="mb-2 flex items-center justify-center gap-1.5 text-center text-[11px] text-text-muted"
+          className="mb-2 flex items-center justify-center gap-1.5 text-center text-[12px] text-text-muted"
         >
           <LockIcon className="size-3 shrink-0" aria-hidden="true" />
           <span>
