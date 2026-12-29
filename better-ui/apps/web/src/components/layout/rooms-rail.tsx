@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import {
+  ArchiveIcon,
   ArrowDownIcon,
   ArrowUpIcon,
   ArrowsLeftRightIcon,
@@ -44,7 +45,8 @@ import { isSortable, useSortable } from '@dnd-kit/react/sortable'
 import { cn } from '@better-river/ui/lib/utils'
 import { OlderRooms } from '#/components/rooms/older-rooms'
 import { useAppStore } from '#/lib/store'
-import type { Member, SyncStatus, ThemeMode } from '#/lib/types'
+import { useLongPress } from '#/lib/use-long-press'
+import type { DmThread, Member, Room, SyncStatus, ThemeMode } from '#/lib/types'
 import { extractRoomKey, extractRoomReference } from '#/components/invites/invite-code'
 import { avatarStyle, formatRelative, hueForName, initials } from '#/lib/format'
 
@@ -131,6 +133,308 @@ function SortableRoom({
         <DotsSixVerticalIcon className="size-3.5" aria-hidden="true" />
       </button>
       {children}
+    </div>
+  )
+}
+
+function RoomRow({
+  room,
+  filteredIndex,
+  roomIndex,
+  active,
+  dragDisabled,
+}: {
+  room: Room
+  filteredIndex: number
+  roomIndex: number
+  active: boolean
+  dragDisabled: boolean
+}) {
+  const store = useAppStore()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const longPress = useLongPress({ onLongPress: () => setMenuOpen(true) })
+  const messages = store.messagesByRoom[room.id]
+  const lastMessage = messages?.[messages.length - 1]
+  const fromSelf = lastMessage?.authorId === store.identity.id
+  const snippet = !lastMessage
+    ? room.description
+    : lastMessage.kind === 'join'
+      ? `${fromSelf ? 'You' : lastMessage.authorName} joined`
+      : plainText(lastMessage.body)
+        ? `${fromSelf ? 'You' : lastMessage.authorName}: ${plainText(lastMessage.body)}`
+        : room.description
+
+  return (
+    <SortableRoom
+      id={room.id}
+      index={filteredIndex}
+      disabled={dragDisabled}
+    >
+      <Link
+        to="/room/$roomId"
+        params={{ roomId: room.id }}
+        {...longPress}
+        onClick={() => {
+          store.selectRoom(room.id)
+          store.setMobileView('chat')
+        }}
+        aria-current={active ? 'page' : undefined}
+        className={cn(
+          'flex items-start gap-2.5 rounded-lg py-2 pl-6 pr-8 outline-none transition-colors [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring',
+          active
+            ? 'bg-accent-soft text-link'
+            : 'text-text hover:bg-row-hover',
+        )}
+        data-testid={`room-item-${room.id}`}
+      >
+        <AvatarDisc name={room.name} hue={room.avatarHue} />
+        <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-center gap-1">
+            {room.pinned && (
+              <PushPinIcon
+                className={cn(
+                  'size-3 shrink-0',
+                  active ? 'text-link' : 'text-text-muted',
+                )}
+                aria-label="Pinned"
+                role="img"
+              />
+            )}
+            {room.privacy === 'private' && (
+              <LockIcon
+                className={cn(
+                  'size-3 shrink-0',
+                  active ? 'text-link' : 'text-text-muted',
+                )}
+                aria-label="Private room"
+                role="img"
+              />
+            )}
+            <span
+              className={cn(
+                'truncate text-sm font-semibold',
+                active && 'text-link',
+              )}
+            >
+              {room.name}
+            </span>
+          </span>
+          <span className="mt-0.5 flex min-w-0 items-center gap-1.5">
+            <span
+              className={cn(
+                'min-w-0 flex-1 truncate text-xs',
+                active ? 'text-link/80' : 'text-text-muted',
+              )}
+            >
+              {snippet}
+            </span>
+            {room.mentionCount > 0 && (
+              <span
+                className="shrink-0 rounded-full bg-danger px-1.5 py-px text-[11px] font-bold leading-tight text-white"
+                aria-label={`${room.mentionCount} mentions`}
+              >
+                @{room.mentionCount}
+              </span>
+            )}
+            {room.unreadCount > 0 && (
+              <span
+                className="min-w-4 shrink-0 rounded-full bg-link px-1 py-px text-center text-[11px] font-bold leading-tight text-white"
+                aria-label={`${room.unreadCount} unread`}
+              >
+                {room.unreadCount}
+              </span>
+            )}
+            <span
+              className={cn(
+                'shrink-0 text-[11px]',
+                active ? 'text-link/70' : 'text-text-muted',
+              )}
+            >
+              {formatRelative(room.lastActivityAt)}
+            </span>
+          </span>
+        </span>
+      </Link>
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            className="absolute right-1 top-1/2 -translate-y-1/2 text-text-muted opacity-60 transition-opacity hover:bg-surface hover:text-text focus-visible:opacity-100 data-[state=open]:opacity-100 md:opacity-0 md:group-hover:opacity-100"
+            aria-label={`Actions for ${room.name}`}
+            title="Room actions"
+            data-testid={`room-actions-${room.id}`}
+          >
+            <DotsThreeVerticalIcon
+              className="size-4"
+              aria-hidden="true"
+            />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-44">
+          <DropdownMenuItem
+            onSelect={() => store.updateUi({ editRoomId: room.id })}
+          >
+            <PencilSimpleIcon className="size-4" aria-hidden="true" />
+            Edit room
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => store.updateUi({ notificationRoomId: room.id })}
+          >
+            <BellIcon className="size-4" aria-hidden="true" />
+            Notifications
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => store.updateRoom(room.id, { pinned: !room.pinned })}
+          >
+            <PushPinIcon className="size-4" aria-hidden="true" />
+            {room.pinned ? 'Unpin' : 'Pin'}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            disabled={roomIndex <= 0}
+            onSelect={() => store.reorderRoom(room.id, 'up')}
+          >
+            <ArrowUpIcon className="size-4" aria-hidden="true" />
+            Move up
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={roomIndex >= store.rooms.length - 1}
+            onSelect={() => store.reorderRoom(room.id, 'down')}
+          >
+            <ArrowDownIcon className="size-4" aria-hidden="true" />
+            Move down
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            disabled={room.unreadCount === 0 && room.mentionCount === 0}
+            onSelect={() =>
+              store.updateRoom(room.id, {
+                unreadCount: 0,
+                mentionCount: 0,
+              })
+            }
+          >
+            <CheckCircleIcon className="size-4" aria-hidden="true" />
+            Mark read
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </SortableRoom>
+  )
+}
+
+function DmRow({
+  thread,
+  name,
+  hue,
+  active,
+}: {
+  thread: DmThread
+  name: string
+  hue: number
+  active: boolean
+}) {
+  const store = useAppStore()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const longPress = useLongPress({ onLongPress: () => setMenuOpen(true) })
+  const lastMessage = thread.messages[thread.messages.length - 1]
+  const preview = lastMessage
+    ? `${lastMessage.senderId === store.identity.id ? 'You: ' : ''}${plainText(lastMessage.body)}`
+    : 'No messages yet'
+
+  return (
+    <div className="group relative">
+      <Link
+        to="/dm/$memberId"
+        params={{ memberId: thread.memberId }}
+        {...longPress}
+        onClick={() => {
+          store.selectDm(thread.memberId)
+          store.setMobileView('chat')
+        }}
+        aria-current={active ? 'page' : undefined}
+        className={cn(
+          'flex items-center gap-2.5 rounded-lg py-2 pl-2 pr-8 outline-none transition-colors [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring',
+          active
+            ? 'bg-accent-soft text-link'
+            : 'text-text hover:bg-row-hover',
+        )}
+        data-testid={`dm-item-${thread.memberId}`}
+      >
+        <AvatarDisc name={name} hue={hue} />
+        <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span
+              className={cn(
+                'truncate text-sm font-semibold',
+                active && 'text-link',
+              )}
+            >
+              {name}
+            </span>
+            <span
+              className={cn(
+                'ml-auto shrink-0 text-[11px]',
+                active ? 'text-link/70' : 'text-text-muted',
+              )}
+            >
+              {formatRelative(thread.lastActivityAt)}
+            </span>
+          </span>
+          <span className="mt-0.5 flex min-w-0 items-center gap-1.5">
+            <span
+              className={cn(
+                'min-w-0 flex-1 truncate text-xs',
+                active ? 'text-link/80' : 'text-text-muted',
+              )}
+            >
+              {preview}
+            </span>
+            {thread.unreadCount > 0 && (
+              <span
+                className="min-w-4 shrink-0 rounded-full bg-link px-1 py-px text-center text-[11px] font-bold leading-tight text-white"
+                aria-label={`${thread.unreadCount} unread`}
+              >
+                {thread.unreadCount}
+              </span>
+            )}
+          </span>
+        </span>
+      </Link>
+      <button
+        type="button"
+        aria-label={`Archive conversation with ${name}`}
+        title="Archive this conversation. It will return if either of you sends a new DM."
+        data-testid={`dm-archive-${thread.memberId}`}
+        onClick={(event) => {
+          event.preventDefault()
+          store.archiveDmThread(thread.roomId, thread.memberId)
+        }}
+        className="absolute right-1 top-1/2 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded text-text-muted opacity-100 transition hover:bg-surface hover:text-danger sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+      >
+        <XIcon className="size-3" aria-hidden="true" />
+      </button>
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+        <DropdownMenuTrigger asChild>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute right-2 top-1/2 size-px -translate-y-1/2"
+          />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-48">
+          <DropdownMenuItem
+            data-testid={`dm-archive-menu-${thread.memberId}`}
+            onSelect={() =>
+              store.archiveDmThread(thread.roomId, thread.memberId)
+            }
+          >
+            <ArchiveIcon className="size-4" aria-hidden="true" />
+            Archive conversation
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   )
 }
@@ -567,183 +871,16 @@ export function RoomsRail() {
             >
             {filteredRooms.map((room, filteredIndex) => {
               const active = pathname === `/room/${room.id}`
-              const messages = store.messagesByRoom[room.id]
-              const lastMessage = messages?.[messages.length - 1]
-              const fromSelf = lastMessage?.authorId === store.identity.id
-              const snippet = !lastMessage
-                ? room.description
-                : lastMessage.kind === 'join'
-                  ? `${fromSelf ? 'You' : lastMessage.authorName} joined`
-                  : plainText(lastMessage.body)
-                    ? `${fromSelf ? 'You' : lastMessage.authorName}: ${plainText(lastMessage.body)}`
-                    : room.description
               const roomIndex = store.rooms.findIndex((item) => item.id === room.id)
               return (
-                <SortableRoom
+                <RoomRow
                   key={room.id}
-                  id={room.id}
-                  index={filteredIndex}
-                  disabled={query.trim().length > 0}
-                >
-                  <Link
-                    to="/room/$roomId"
-                    params={{ roomId: room.id }}
-                    onClick={() => {
-                      store.selectRoom(room.id)
-                      store.setMobileView('chat')
-                    }}
-                    aria-current={active ? 'page' : undefined}
-                    className={cn(
-                      'flex items-start gap-2.5 rounded-lg py-2 pl-6 pr-8 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
-                      active
-                        ? 'bg-accent-soft text-link'
-                        : 'text-text hover:bg-row-hover',
-                    )}
-                    data-testid={`room-item-${room.id}`}
-                  >
-                    <AvatarDisc name={room.name} hue={room.avatarHue} />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex min-w-0 items-center gap-1">
-                        {room.pinned && (
-                          <PushPinIcon
-                            className={cn(
-                              'size-3 shrink-0',
-                              active ? 'text-link' : 'text-text-muted',
-                            )}
-                            aria-label="Pinned"
-                            role="img"
-                          />
-                        )}
-                        {room.privacy === 'private' && (
-                          <LockIcon
-                            className={cn(
-                              'size-3 shrink-0',
-                              active ? 'text-link' : 'text-text-muted',
-                            )}
-                            aria-label="Private room"
-                            role="img"
-                          />
-                        )}
-                        <span
-                          className={cn(
-                            'truncate text-sm font-semibold',
-                            active && 'text-link',
-                          )}
-                        >
-                          {room.name}
-                        </span>
-                      </span>
-                      <span className="mt-0.5 flex min-w-0 items-center gap-1.5">
-                        <span
-                          className={cn(
-                            'min-w-0 flex-1 truncate text-xs',
-                            active ? 'text-link/80' : 'text-text-muted',
-                          )}
-                        >
-                          {snippet}
-                        </span>
-                        {room.mentionCount > 0 && (
-                          <span
-                            className="shrink-0 rounded-full bg-danger px-1.5 py-px text-[11px] font-bold leading-tight text-white"
-                            aria-label={`${room.mentionCount} mentions`}
-                          >
-                            @{room.mentionCount}
-                          </span>
-                        )}
-                        {room.unreadCount > 0 && (
-                          <span
-                            className="min-w-4 shrink-0 rounded-full bg-link px-1 py-px text-center text-[11px] font-bold leading-tight text-white"
-                            aria-label={`${room.unreadCount} unread`}
-                          >
-                            {room.unreadCount}
-                          </span>
-                        )}
-                        <span
-                          className={cn(
-                            'shrink-0 text-[11px]',
-                            active ? 'text-link/70' : 'text-text-muted',
-                          )}
-                        >
-                          {formatRelative(room.lastActivityAt)}
-                        </span>
-                      </span>
-                    </span>
-                  </Link>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        className="absolute right-1 top-1/2 -translate-y-1/2 text-text-muted opacity-60 transition-opacity hover:bg-surface hover:text-text focus-visible:opacity-100 data-[state=open]:opacity-100 md:opacity-0 md:group-hover:opacity-100"
-                        aria-label={`Actions for ${room.name}`}
-                        title="Room actions"
-                        data-testid={`room-actions-${room.id}`}
-                      >
-                        <DotsThreeVerticalIcon
-                          className="size-4"
-                          aria-hidden="true"
-                        />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-44">
-                      <DropdownMenuItem
-                        onSelect={() =>
-                          store.updateUi({ editRoomId: room.id })
-                        }
-                      >
-                        <PencilSimpleIcon className="size-4" aria-hidden="true" />
-                        Edit room
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onSelect={() =>
-                          store.updateUi({ notificationRoomId: room.id })
-                        }
-                      >
-                        <BellIcon className="size-4" aria-hidden="true" />
-                        Notifications
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onSelect={() =>
-                          store.updateRoom(room.id, { pinned: !room.pinned })
-                        }
-                      >
-                        <PushPinIcon className="size-4" aria-hidden="true" />
-                        {room.pinned ? 'Unpin' : 'Pin'}
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        disabled={roomIndex <= 0}
-                        onSelect={() => store.reorderRoom(room.id, 'up')}
-                      >
-                        <ArrowUpIcon className="size-4" aria-hidden="true" />
-                        Move up
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        disabled={roomIndex >= store.rooms.length - 1}
-                        onSelect={() => store.reorderRoom(room.id, 'down')}
-                      >
-                        <ArrowDownIcon className="size-4" aria-hidden="true" />
-                        Move down
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        disabled={
-                          room.unreadCount === 0 && room.mentionCount === 0
-                        }
-                        onSelect={() =>
-                          store.updateRoom(room.id, {
-                            unreadCount: 0,
-                            mentionCount: 0,
-                          })
-                        }
-                      >
-                        <CheckCircleIcon className="size-4" aria-hidden="true" />
-                        Mark read
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </SortableRoom>
+                  room={room}
+                  filteredIndex={filteredIndex}
+                  roomIndex={roomIndex}
+                  active={active}
+                  dragDisabled={query.trim().length > 0}
+                />
               )
             })}
             </DragDropProvider>
@@ -810,85 +947,14 @@ export function RoomsRail() {
           ) : (
             activeDmThreads.map((thread) => {
               const member = membersById.get(thread.memberId)
-              const name = member?.displayName ?? thread.memberId
-              const hue = member?.avatarHue ?? hueForName(thread.memberId)
-              const lastMessage = thread.messages[thread.messages.length - 1]
-              const preview = lastMessage
-                ? `${lastMessage.senderId === store.identity.id ? 'You: ' : ''}${plainText(lastMessage.body)}`
-                : 'No messages yet'
-              const active = pathname === `/dm/${thread.memberId}`
               return (
-                <div key={`${thread.roomId}:${thread.memberId}`} className="group relative">
-                  <Link
-                    to="/dm/$memberId"
-                    params={{ memberId: thread.memberId }}
-                    onClick={() => {
-                      store.selectDm(thread.memberId)
-                      store.setMobileView('chat')
-                    }}
-                    aria-current={active ? 'page' : undefined}
-                    className={cn(
-                      'flex items-center gap-2.5 rounded-lg py-2 pl-2 pr-8 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
-                      active
-                        ? 'bg-accent-soft text-link'
-                        : 'text-text hover:bg-row-hover',
-                    )}
-                    data-testid={`dm-item-${thread.memberId}`}
-                  >
-                    <AvatarDisc name={name} hue={hue} />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <span
-                          className={cn(
-                            'truncate text-sm font-semibold',
-                            active && 'text-link',
-                          )}
-                        >
-                          {name}
-                        </span>
-                        <span
-                          className={cn(
-                            'ml-auto shrink-0 text-[11px]',
-                            active ? 'text-link/70' : 'text-text-muted',
-                          )}
-                        >
-                          {formatRelative(thread.lastActivityAt)}
-                        </span>
-                      </span>
-                      <span className="mt-0.5 flex min-w-0 items-center gap-1.5">
-                        <span
-                          className={cn(
-                            'min-w-0 flex-1 truncate text-xs',
-                            active ? 'text-link/80' : 'text-text-muted',
-                          )}
-                        >
-                          {preview}
-                        </span>
-                        {thread.unreadCount > 0 && (
-                          <span
-                            className="min-w-4 shrink-0 rounded-full bg-link px-1 py-px text-center text-[11px] font-bold leading-tight text-white"
-                            aria-label={`${thread.unreadCount} unread`}
-                          >
-                            {thread.unreadCount}
-                          </span>
-                        )}
-                      </span>
-                    </span>
-                  </Link>
-                  <button
-                    type="button"
-                    aria-label={`Archive conversation with ${name}`}
-                    title="Archive this conversation. It will return if either of you sends a new DM."
-                    data-testid={`dm-archive-${thread.memberId}`}
-                    onClick={(event) => {
-                      event.preventDefault()
-                      store.archiveDmThread(thread.roomId, thread.memberId)
-                    }}
-                    className="absolute right-1 top-1/2 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded text-text-muted opacity-100 transition hover:bg-surface hover:text-danger sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
-                  >
-                    <XIcon className="size-3" aria-hidden="true" />
-                  </button>
-                </div>
+                <DmRow
+                  key={`${thread.roomId}:${thread.memberId}`}
+                  thread={thread}
+                  name={member?.displayName ?? thread.memberId}
+                  hue={member?.avatarHue ?? hueForName(thread.memberId)}
+                  active={pathname === `/dm/${thread.memberId}`}
+                />
               )
             })
           )}

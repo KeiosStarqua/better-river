@@ -4,6 +4,7 @@ import {
   ArrowLeftIcon,
   ChatCircleIcon,
   CrownIcon,
+  InfoIcon,
   MagnifyingGlassIcon,
   UserPlusIcon,
   UsersIcon,
@@ -11,11 +12,18 @@ import {
 } from '@phosphor-icons/react'
 import { StatusDot } from '@better-river/ui/components/arc/status-dot/status-dot'
 import { Button } from '@better-river/ui/components/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@better-river/ui/components/dropdown-menu'
 import { Input } from '@better-river/ui/components/input'
 import { cn } from '@better-river/ui/lib/utils'
 import { compactNumber } from '#/lib/format'
 import { IMPERSONATION_WARNING_GLYPH, warningForMember } from '#/lib/confusable'
 import { useAppStore } from '#/lib/store'
+import { useLongPress } from '#/lib/use-long-press'
 import type { Member } from '#/lib/types'
 import { MemberAvatar } from './member-avatar'
 
@@ -36,18 +44,21 @@ function sortMembers(members: Member[]): Member[] {
 
 function MemberRow({ member, allMembers }: { member: Member; allMembers: Member[] }) {
   const store = useAppStore()
+  const [menuOpen, setMenuOpen] = useState(false)
   const isSelf = member.isSelf || member.id === store.identity.id
   const isBanned = Boolean(member.isBanned)
   const warning = warningForMember(member, allMembers)
+  const longPress = useLongPress({ onLongPress: () => setMenuOpen(true) })
 
   return (
     <div className="group relative flex items-center gap-1 pr-1">
       <button
         type="button"
         data-testid={`member-item-${member.id}`}
+        {...longPress}
         onClick={() => store.updateUi({ memberInfoId: member.id })}
         className={cn(
-          'flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+          'flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors [-webkit-touch-callout:none] hover:bg-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
           isBanned && 'opacity-60',
         )}
       >
@@ -125,6 +136,48 @@ function MemberRow({ member, allMembers }: { member: Member; allMembers: Member[
           Sponsor
         </button>
       ) : null}
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+        <DropdownMenuTrigger asChild>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute right-2 top-1/2 size-px -translate-y-1/2"
+          />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-48">
+          <DropdownMenuItem
+            data-testid={`member-menu-view-${member.id}`}
+            onSelect={() => store.updateUi({ memberInfoId: member.id })}
+          >
+            <InfoIcon className="size-4" aria-hidden="true" />
+            View profile
+          </DropdownMenuItem>
+          {!isSelf && !isBanned ? (
+            <DropdownMenuItem asChild>
+              <Link
+                to="/dm/$memberId"
+                params={{ memberId: member.id }}
+                onClick={() => {
+                  store.selectDm(member.id)
+                  store.setMobileView('chat')
+                }}
+                data-testid={`member-menu-message-${member.id}`}
+              >
+                <ChatCircleIcon className="size-4" aria-hidden="true" />
+                Message
+              </Link>
+            </DropdownMenuItem>
+          ) : null}
+          {!isSelf && !isBanned && member.isNewcomer ? (
+            <DropdownMenuItem
+              data-testid={`member-menu-sponsor-${member.id}`}
+              onSelect={() => void store.sponsorNewcomer(member.id)}
+            >
+              <UserPlusIcon className="size-4" aria-hidden="true" />
+              Sponsor
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
       {!isSelf && !isBanned ? (
         <Link
           to="/dm/$memberId"

@@ -1,15 +1,24 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   ArrowDownIcon,
+  CopyIcon,
   LockIcon,
   SpinnerGapIcon,
   WarningCircleIcon,
 } from '@phosphor-icons/react'
 import { cn } from '@better-river/ui/lib/utils'
 import { EmptyState } from '@better-river/ui/components/arc/empty-state/empty-state'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@better-river/ui/components/dropdown-menu'
 import { dayKey, formatDateTime, formatTime } from '#/lib/format'
 import { useMessageTranslation } from '#/lib/translation'
+import { useLongPress } from '#/lib/use-long-press'
 import type { DmMessage, Member } from '#/lib/types'
+import { copyToClipboard } from './clipboard'
 import { DmInviteCard } from './dm-invite-card'
 import { DateSeparator } from './date-separator'
 import { MessageTranslationStatus } from './message-translation'
@@ -33,12 +42,18 @@ function DmMessageRow({
   grouped: boolean
 }) {
   const translation = useMessageTranslation(message.body, isSelf)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const isInvite = message.kind === 'invite' || message.kind === 'invite_sent'
+  const longPress = useLongPress({
+    disabled: isInvite,
+    onLongPress: () => setMenuOpen(true),
+  })
   const displayText =
     translation.enabled && translation.translated && !translation.showOriginal
       ? translation.translated
       : message.body
 
-  if (message.kind === 'invite' || message.kind === 'invite_sent') {
+  if (isInvite) {
     return (
       <div
         data-testid={`dm-message-${message.id}`}
@@ -70,8 +85,9 @@ function DmMessageRow({
     <div
       ref={translation.observe}
       data-testid={`dm-message-${message.id}`}
+      {...longPress}
       className={cn(
-        'flex flex-col px-4',
+        'relative flex flex-col px-4 [-webkit-touch-callout:none]',
         isSelf ? 'items-end' : 'items-start',
         grouped ? 'mt-0.5' : 'mt-2.5',
       )}
@@ -116,6 +132,23 @@ function DmMessageRow({
           {formatTime(message.timestamp)}
         </time>
       </div>
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+        <DropdownMenuTrigger asChild>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-1/2 top-1/2 size-px"
+          />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="center" className="w-44">
+          <DropdownMenuItem
+            data-testid={`dm-message-copy-${message.id}`}
+            onSelect={() => void copyToClipboard(message.body, 'Message copied')}
+          >
+            <CopyIcon className="size-4" aria-hidden="true" />
+            Copy text
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   )
 }

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowBendUpLeftIcon,
+  CopyIcon,
+  LinkIcon,
   PencilSimpleIcon,
   ProhibitIcon,
   TrashIcon,
@@ -15,6 +17,8 @@ interface MobileMessageSheetProps {
   canBanNewcomer: boolean
   onClose: () => void
   onReply: () => void
+  onCopyText: () => void
+  onCopyLink: () => void
   onEdit: () => void
   onDelete: () => void
   onBanNewcomer: () => void
@@ -27,6 +31,8 @@ export function MobileMessageSheet({
   canBanNewcomer,
   onClose,
   onReply,
+  onCopyText,
+  onCopyLink,
   onEdit,
   onDelete,
   onBanNewcomer,
@@ -131,6 +137,24 @@ export function MobileMessageSheet({
           >
             <ArrowBendUpLeftIcon className="size-4" aria-hidden="true" />
             Reply
+          </button>
+          <button
+            type="button"
+            data-testid="mobile-message-action-copy-text"
+            className="flex items-center gap-3 px-3 py-2.5 text-left text-sm text-text hover:bg-surface-hover"
+            onClick={run(onCopyText)}
+          >
+            <CopyIcon className="size-4" aria-hidden="true" />
+            Copy text
+          </button>
+          <button
+            type="button"
+            data-testid="mobile-message-action-copy-link"
+            className="flex items-center gap-3 px-3 py-2.5 text-left text-sm text-text hover:bg-surface-hover"
+            onClick={run(onCopyLink)}
+          >
+            <LinkIcon className="size-4" aria-hidden="true" />
+            Copy message link
           </button>
           {canBanNewcomer ? (
             <button

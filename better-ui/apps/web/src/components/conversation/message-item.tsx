@@ -25,6 +25,7 @@ import { avatarStyle, formatDateTime, formatTime, initials } from '#/lib/format'
 import { useAppStore } from '#/lib/store'
 import { IMPERSONATION_WARNING_GLYPH, warningForMember } from '#/lib/confusable'
 import { useMessageTranslation } from '#/lib/translation'
+import { useLongPress } from '#/lib/use-long-press'
 import type { Member, Message } from '#/lib/types'
 import { copyToClipboard } from './clipboard'
 import { EmojiPicker } from './emoji-picker'
@@ -115,6 +116,7 @@ function ChatMessageItem({
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(message.body)
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
   const translation = useMessageTranslation(message.body, isSelf)
   const displayText =
     translation.enabled && translation.translated && !translation.showOriginal
@@ -129,6 +131,14 @@ function ChatMessageItem({
   const isPending = message.state === 'sending' || message.state === 'failed'
 
   const { toggleReaction, retryMessage, updateUi } = store
+
+  const longPress = useLongPress({
+    disabled: readOnly || editing || isPending,
+    onLongPress: () => {
+      if (window.innerWidth < 768) setSheetOpen(true)
+      else setMenuOpen(true)
+    },
+  })
 
   const handleCopyText = () => {
     void copyToClipboard(message.body, 'Message copied')
@@ -180,6 +190,7 @@ function ChatMessageItem({
       id={message.id}
       data-testid={`message-item-${message.id}`}
       data-message-row="true"
+      {...longPress}
       aria-busy={message.state === 'sending' || undefined}
       data-copy-author={message.authorName}
       data-copy-time={formatTime(message.timestamp)}
@@ -203,7 +214,7 @@ function ChatMessageItem({
         setSheetOpen(true)
       }}
       className={cn(
-        'group relative flex touch-manipulation gap-3 px-3 transition-colors sm:px-4',
+        'group relative flex touch-manipulation gap-3 px-3 transition-colors [-webkit-touch-callout:none] sm:px-4',
         grouped ? 'py-0.5' : 'pt-2 pb-0.5',
         isSelf ? 'bg-row-self hover:bg-row-self-hover' : 'hover:bg-row-hover',
         highlighted && 'ring-2 ring-link/70 ring-inset',
@@ -412,6 +423,8 @@ function ChatMessageItem({
           canBanNewcomer={canBanNewcomer}
           onClose={() => setSheetOpen(false)}
           onReply={() => handleReply()}
+          onCopyText={handleCopyText}
+          onCopyLink={handleCopyLink}
           onEdit={startEdit}
           onDelete={handleDelete}
           onBanNewcomer={handleBanNewcomer}
@@ -458,7 +471,7 @@ function ChatMessageItem({
         >
           <CopyIcon className="size-4" aria-hidden="true" />
         </button>
-        <DropdownMenu>
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
