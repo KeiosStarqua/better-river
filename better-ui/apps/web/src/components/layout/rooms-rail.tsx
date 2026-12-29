@@ -570,7 +570,9 @@ export function RoomsRail() {
               const messages = store.messagesByRoom[room.id]
               const lastMessage = messages?.[messages.length - 1]
               const snippet = lastMessage
-                ? plainText(lastMessage.body) || room.description
+                ? lastMessage.kind === 'join'
+                  ? `${lastMessage.authorName} joined the room`
+                  : plainText(lastMessage.body) || room.description
                 : room.description
               const roomIndex = store.rooms.findIndex((item) => item.id === room.id)
               return (
