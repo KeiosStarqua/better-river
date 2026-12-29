@@ -840,20 +840,6 @@ impl Machine {
         self.cancelled = None;
     }
 
-    /// The room's identity changed: drop any join under the old key so it
-    /// cannot post or block a join for the new one. Unposted messages return to
-    /// the composer.
-    pub fn identity_changed(&mut self) {
-        self.generation += 1;
-        self.hand_back_all();
-        self.clear_secrets();
-        self.notice = None;
-        self.phase = JoinPhase::Idle;
-        self.owner = None;
-        self.cancelled = None;
-        self.raised = false;
-    }
-
     /// The batch is in the room. Returns the messages that were posted.
     pub fn succeed(&mut self, generation: u64) -> Option<Vec<String>> {
         if !self.is_current(generation) || !matches!(self.phase, JoinPhase::Submitting) {
@@ -1093,33 +1079,6 @@ pub fn readmit_note_for(room: &crate::room_data::RoomData) -> Option<String> {
     ))
 }
 
-/// The note for a room the user holds whose current identity is not a member
-/// yet (for example after switching to a saved identity), when the room admits
-/// newcomers by proof of work: the first message joins. `None` for an
-/// invite-only or private room, which keeps its not-a-member notice.
-pub fn join_note_for(room: &crate::room_data::RoomData) -> Option<String> {
-    let member_vk = room.self_verifying_key()?;
-    if room.signing_key().is_none() || !offers_join(&room.room_state) {
-        return None;
-    }
-    if room.is_pruned_open_member() {
-        return readmit_note_for(room);
-    }
-    Some(
-        match check_admission_status(
-            &room.room_state,
-            &room.owner_vk,
-            &member_vk,
-            None,
-            crate::util::get_current_system_time(),
-        ) {
-            Ok(_) => "You're not a member of this room yet. Your first message joins it as a newcomer after a short proof of work."
-                .to_string(),
-            Err(f) => f.message(),
-        },
-    )
-}
-
 /// Show the machine's state, from a clean execution context.
 ///
 /// The state is read when the deferred closure RUNS, never captured when it is
@@ -1282,12 +1241,6 @@ fn plan_for(owner_vk: &VerifyingKey) -> (StartPlan, Option<ChatRoomStateV1>) {
             (readmit_plan(owner_vk), state)
         }
     }
-}
-
-/// Drop any join under the room's previous identity (after a switch or import).
-pub(crate) fn reset_on_identity_change() {
-    step(|m| m.identity_changed());
-    publish_ui();
 }
 
 /// Start admission (Join pressed). A no-op while one is under way.
@@ -1719,13 +1672,10 @@ async fn run(generation: u64, owner_vk: VerifyingKey) {
 fn nickname_for(owner_vk: &VerifyingKey, signing_key: &SigningKey, readmit: bool) -> String {
     if readmit {
         let kept = crate::util::in_runtime(|| {
-            crate::components::app::ROOMS.try_peek().ok().and_then(|r| {
-                r.map.get(owner_vk).and_then(|d| {
-                    d.self_nickname.clone().or_else(|| {
-                        crate::components::app::freenet_api::archived_recovery::own_name(d)
-                    })
-                })
-            })
+            crate::components::app::ROOMS
+                .try_peek()
+                .ok()
+                .and_then(|r| r.map.get(owner_vk).and_then(|d| d.self_nickname.clone()))
         });
         if let Some(n) = kept {
             return n;
@@ -2550,55 +2500,6 @@ mod tests {
     }
 
     #[test]
-    fn a_switched_in_non_member_can_join_an_open_room_with_its_first_message() {
-        use crate::room_data::SendMessageError;
-
-        fn switched_identity(
-            privacy: PrivacyMode,
-            policy: Option<PublicRoomPolicy>,
-        ) -> crate::room_data::RoomData {
-            let owner_vk = owner().verifying_key();
-            let sk = SigningKey::from_bytes(&[21u8; 32]);
-            crate::room_data::RoomData {
-                owner_vk,
-                room_state: room(privacy, policy),
-                self_vk: Some(sk.verifying_key()),
-                self_sk: Some(sk),
-                contract_key: crate::util::owner_vk_to_contract_key(&owner_vk),
-                last_read_message_id: None,
-                secrets: Default::default(),
-                current_secret_version: None,
-                last_secret_rotation: None,
-                key_migrated_to_delegate: false,
-                self_authorized_member: None,
-                invite_chain: vec![],
-                self_member_info: None,
-                self_nickname: Some("Halcyon Prowler".into()),
-                previous_contract_key: None,
-                rekey_merge: Default::default(),
-                own_purges: Default::default(),
-                invitation_secrets: Default::default(),
-            }
-        }
-
-        let data = switched_identity(PrivacyMode::Public, Some(policy(4, 2)));
-        assert_eq!(
-            data.can_send_message(),
-            Err(SendMessageError::UserNotMember)
-        );
-        assert!(!data.is_pruned_open_member(), "never admitted before");
-        let note = join_note_for(&data).expect("the open room offers a join");
-        assert!(note.contains("not a member"), "{note}");
-        assert!(note.contains("first message joins"), "{note}");
-        assert!(!note.contains("newer activity"), "{note}");
-        // An invite-only or private room keeps the not-a-member notice.
-        assert!(join_note_for(&switched_identity(PrivacyMode::Public, None)).is_none());
-        assert!(
-            join_note_for(&switched_identity(PrivacyMode::Private, Some(policy(4, 2)))).is_none()
-        );
-    }
-
-    #[test]
     fn a_proof_the_policy_no_longer_accepts_is_solved_again_with_the_same_key() {
         let (mut data, sk, old_entry) = pruned_member();
         let owner_vk = data.owner_vk;
@@ -3025,28 +2926,6 @@ mod tests {
             },
         );
         assert!(m.cancelled.is_none());
-    }
-
-    #[test]
-    fn an_identity_change_drops_the_old_keys_join_and_hands_its_text_back() {
-        let (a, mut m) = (vk(1), Machine::new());
-        let Action::Solve(g) = m.send(a, "as the old identity", limits(), fresh()) else {
-            panic!("the send starts a solve");
-        };
-        m.identity_changed();
-        assert_eq!(m.solved(g, some_entry()), Action::Nothing, "stale solve");
-        assert_eq!(m.ui().phase, JoinPhase::Idle);
-        assert_eq!(returned(&mut m, &a), "as the old identity");
-        assert!(m.may_start_on_interaction(&a), "the new identity can join");
-        let Action::Solve(g2) = m.send(a, "as the new identity", limits(), fresh()) else {
-            panic!("the new identity's send starts its own solve");
-        };
-        assert_ne!(g, g2);
-        assert_eq!(m.solved(g2, some_entry()), Action::Submit(g2));
-        assert_eq!(
-            m.submit_inputs(g2).map(|(_, _, texts, _)| texts),
-            Some(vec!["as the new identity".to_string()])
-        );
     }
 
     #[test]

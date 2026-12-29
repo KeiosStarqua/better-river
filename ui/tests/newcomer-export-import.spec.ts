@@ -22,7 +22,7 @@ async function expectAllRoomsBackupLink(dialog: Locator) {
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");
 }
 const NOT_A_TOKEN_TEXT =
-  "This is not a Better River identity token. A token starts with the line -----BEGIN RIVER IDENTITY-----.";
+  "This is not a River identity token. A token starts with the line -----BEGIN RIVER IDENTITY-----.";
 
 // The example build has no network: the "open" fixture room admits at once,
 // and joining makes the visitor a provisional member of it.
@@ -65,7 +65,7 @@ test.describe("newcomer Back up identity and Import ID", () => {
     await button.click();
     const dialog = page.locator("#export-identity-modal");
     await expect(dialog.getByTestId("export-identity-explainer")).toHaveText(
-      "This backup is for this room only. Copy the token and import it in another Better River client (UI or riverctl) " +
+      "This backup is for this room only. Copy the token and import it in another River client (UI or riverctl) " +
         "to keep posting as the same member, on a new device or if your node's data is lost. " +
         "Without it you would join again as a new member, and your earlier messages may show under your old identity, as a different member. " +
         "Making a backup does not sign you out.",

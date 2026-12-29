@@ -457,7 +457,7 @@ pub fn RoomList() -> Element {
                         src: asset!("/assets/river_logo.svg"),
                         alt: ""
                     }
-                    span { class: "text-[18px] font-bold tracking-[-0.01em] text-text", "Better River" }
+                    span { class: "text-[18px] font-bold tracking-[-0.01em] text-text", "River" }
                 }
                 MentionsInboxButton { testid: "rail-mentions-button-mobile", class: "ml-auto" }
             }
@@ -470,7 +470,7 @@ pub fn RoomList() -> Element {
                     src: asset!("/assets/river_logo.svg"),
                     alt: ""
                 }
-                span { class: "text-[18px] font-bold tracking-[-0.01em] text-text", "Better River" }
+                span { class: "text-[18px] font-bold tracking-[-0.01em] text-text", "River" }
                 MentionsInboxButton { testid: "rail-mentions-button", class: "ml-auto" }
             }
 

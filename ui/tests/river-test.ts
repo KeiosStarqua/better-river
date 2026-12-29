@@ -245,8 +245,6 @@ type RiverTestHooks = {
   setPendingJoin(on: boolean): void;
   // The current room's identity replaced by another key, as an identity import does.
   replaceRoomIdentity(): void;
-  // Seed one saved alternate identity for the current room, as Switch identity lists.
-  seedAlternateIdentity(name: string): void;
   // The current room (owned by this identity) made private, holding the secrets
   // for versions 0 to `version`, `version` current.
   makeRoomPrivate(version: number): void;

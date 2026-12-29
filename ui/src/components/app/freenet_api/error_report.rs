@@ -167,7 +167,7 @@ impl ErrorReport {
     pub fn unsupported_operation(detail: impl Into<String>) -> Self {
         Self::new(
             LABEL_INVALID_OPERATION,
-            "Your Freenet node does not support an operation Better River used. Check that Better River and the node are compatible.",
+            "Your Freenet node does not support an operation River used. Check that River and the node are compatible.",
             detail,
         )
     }
@@ -330,7 +330,7 @@ fn classify_connection_payload(payload: &ConnectionPayload) -> (&'static str, St
         ),
         ("host response decoding", _) => (
             LABEL_UNEXPECTED_MESSAGE,
-            "The node sent a message Better River can't read (not binary)".into(),
+            "The node sent a message River can't read (not binary)".into(),
         ),
         ("host response deserialization", _) => (
             LABEL_UNEXPECTED_MESSAGE,
@@ -409,7 +409,7 @@ fn cap_raw(text: &str) -> String {
 /// The copied diagnostics. Absent fields are left out; detail and stack are
 /// capped by [`cap_raw`].
 fn format_diagnostics(report: &ErrorReport, build: &str) -> String {
-    let mut lines = vec![format!("Better River: {}", report.label)];
+    let mut lines = vec![format!("River: {}", report.label)];
     if !report.summary.is_empty() {
         lines.push(report.summary.clone());
     }
@@ -500,7 +500,7 @@ mod tests {
             (
                 json!({"error": "unexpected non-binary websocket message: JsValue(\"hi\")", "source": "host response decoding"}),
                 LABEL_UNEXPECTED_MESSAGE,
-                "The node sent a message Better River can't read (not binary)",
+                "The node sent a message River can't read (not binary)",
             ),
             (
                 json!({"error": "io error: unexpected end of file", "source": "host response deserialization"}),
@@ -692,7 +692,7 @@ mod tests {
         );
         assert_eq!(
             format_diagnostics(&r, "2026-11-04T10:00:00Z"),
-            "Better River: Disconnected\n\
+            "River: Disconnected\n\
              Connection closed\n\
              WebSocket error: request error: {\"error\":\"connection closed\",\"source\":\"close\"}\n\
              Time: 2026-11-05T01:02:03.000Z\n\
@@ -707,10 +707,7 @@ mod tests {
         let mut r = report(LABEL_ROOM_NOT_FOUND, "Gone", "Gone");
         r.time = None;
         r.stack = None;
-        assert_eq!(
-            format_diagnostics(&r, ""),
-            "Better River: Room not found\nGone"
-        );
+        assert_eq!(format_diagnostics(&r, ""), "River: Room not found\nGone");
     }
 
     #[test]

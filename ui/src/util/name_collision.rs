@@ -1817,9 +1817,7 @@ mod tests {
     fn bare_nickname_reads_are_accounted_for() {
         let allowed: HashMap<&str, usize> = HashMap::from([
             ("conversation.rs", 3),
-            // The extra one only compares the current identity's displayed
-            // name for a no-op rename; it is not rendered in a name surface.
-            ("members.rs", 5),
+            ("members.rs", 4),
             ("members/member_info_modal.rs", 2),
             ("members/member_info_modal/nickname_field.rs", 1),
             ("direct_messages/dm_thread_modal.rs", 1),

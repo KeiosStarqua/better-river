@@ -88,12 +88,6 @@ export const DIALOG_CASES: DialogCase[] = [
     primary: (p) => p.getByRole("button", { name: "Copy to Clipboard" }),
   },
   {
-    name: "switch identity",
-    room: "Your Private Room",
-    open: (p) => p.getByTestId("switch-identity-button").click(),
-    title: (p) => p.getByRole("heading", { name: "Switch identity", exact: true }),
-  },
-  {
     name: "member info",
     room: "Team Chat Room",
     open: openMemberInfo,

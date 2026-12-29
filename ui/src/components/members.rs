@@ -15,7 +15,6 @@ use crate::util::display_name::display_nickname;
 use crate::util::ecies::unseal_bytes_with_secrets;
 use dioxus::prelude::*;
 use ed25519_dalek::{SigningKey, VerifyingKey};
-use freenet_scaffold::ComposableState;
 use river_core::room_state::identity::IdentityExport;
 use river_core::room_state::member::MembersV1;
 use river_core::room_state::member::{AuthorizedMember, MemberId};
@@ -49,9 +48,7 @@ pub(crate) mod invitation_builder;
 pub mod invite_member_modal;
 pub mod member_info_modal;
 mod newcomer_prompt;
-mod switch_identity;
 use self::invite_member_modal::InviteMemberModal;
-use self::switch_identity::SwitchIdentityModal;
 
 /// Pill-shaped indicator showing the live WebSocket connection state to
 /// the local Freenet node. Rendered in `RoomList`'s bottom section so it
@@ -1685,7 +1682,6 @@ pub fn MemberList() -> Element {
     let local_modals = use_context::<crate::components::user_wait_dots::LocalModals>();
     let mut invite_modal_active = local_modals.invite_member;
     let mut export_modal_active = local_modals.export_identity;
-    let mut switch_modal_active = local_modals.switch_identity;
     // Hidden until the Members heading is clicked, so a quiet room
     // does not spend a row on a box nobody is using (freenet/river#493).
     let mut member_search_open = use_signal(|| false);
@@ -1950,9 +1946,9 @@ pub fn MemberList() -> Element {
     let no_match =
         members_loaded && members.is_empty() && newcomer_list.is_empty() && !needle.is_empty();
 
-    // If `MemberList` unmounts (e.g. `viewing_room` flips true) while any of
-    // these App-scoped modal flags is open, clear them so `user_wait_dots` does
-    // not stay suppressed with no modal on screen.
+    // If `MemberList` unmounts (e.g. `viewing_room` flips true) while either
+    // `App`-scoped modal flag is open, clear both so `user_wait_dots` does not
+    // stay suppressed with no modal on screen.
     use_drop(move || {
         crate::util::defer(move || {
             if invite_modal_active.try_peek().is_ok_and(|v| *v) {
@@ -1965,11 +1961,6 @@ pub fn MemberList() -> Element {
                     *v = false;
                 }
             }
-            if switch_modal_active.try_peek().is_ok_and(|v| *v) {
-                if let Ok(mut v) = switch_modal_active.try_write() {
-                    *v = false;
-                }
-            }
         });
     });
 
@@ -1978,16 +1969,12 @@ pub fn MemberList() -> Element {
     if !has_room {
         if invite_modal_active.try_peek().is_ok_and(|v| *v)
             || export_modal_active.try_peek().is_ok_and(|v| *v)
-            || switch_modal_active.try_peek().is_ok_and(|v| *v)
         {
             crate::util::defer(move || {
                 if let Ok(mut v) = invite_modal_active.try_write() {
                     *v = false;
                 }
                 if let Ok(mut v) = export_modal_active.try_write() {
-                    *v = false;
-                }
-                if let Ok(mut v) = switch_modal_active.try_write() {
                     *v = false;
                 }
             });
@@ -2308,21 +2295,6 @@ pub fn MemberList() -> Element {
                 // cross-room DM discovery are both surfaced there.
                 // Quiet and secondary, below the invite.
                 button {
-                    "data-testid": "switch-identity-button",
-                    title: "Choose which of your identities to use in this room. Your current identity is kept so you can switch back.",
-                    class: "w-full flex items-center justify-center gap-1.5 px-2 py-1 text-text-muted hover:text-text text-xs font-medium rounded-lg transition-colors",
-                    // Deferred: wait-dot hosts read this shared LocalModals signal too.
-                    onclick: move |_| {
-                        crate::util::defer(move || {
-                            if let Ok(mut v) = switch_modal_active.try_write() {
-                                *v = true;
-                            }
-                        })
-                    },
-                    {line_icon(PEOPLE_ICON_PATH, 13)}
-                    span { "Switch identity" }
-                }
-                button {
                     "data-testid": "export-id-button",
                     title: BACKUP_IDENTITY_TOOLTIP,
                     class: "w-full flex items-center justify-center gap-1.5 px-2 py-1 text-text-muted hover:text-text text-xs font-medium rounded-lg transition-colors",
@@ -2359,9 +2331,6 @@ pub fn MemberList() -> Element {
         ExportIdentityModal {
             is_active: export_modal_active
         }
-        SwitchIdentityModal {
-            is_active: switch_modal_active
-        }
     }
 }
 
@@ -2379,7 +2348,7 @@ pub(crate) const BACKUP_HINT_NEWCOMER: &str =
 
 /// What the dialog says above the token: what the backup is for, what happens
 /// without it, and that making it changes nothing.
-pub(crate) const BACKUP_EXPLAINER: &str = "This backup is for this room only. Copy the token and import it in another Better River client (UI or riverctl) to keep posting as the same member, on a new device or if your node's data is lost. Without it you would join again as a new member, and your earlier messages may show under your old identity, as a different member. Making a backup does not sign you out.";
+pub(crate) const BACKUP_EXPLAINER: &str = "This backup is for this room only. Copy the token and import it in another River client (UI or riverctl) to keep posting as the same member, on a new device or if your node's data is lost. Without it you would join again as a new member, and your earlier messages may show under your old identity, as a different member. Making a backup does not sign you out.";
 
 /// Below the token, or below the reason there is none: every room at once is a copy of the
 /// node's data folder, which needs no token (freenet/river#1247). The desktop app repeats these
@@ -2767,7 +2736,7 @@ pub const EMPTY_IDENTITY_TOKEN: &str = "There is nothing between the BEGIN and E
 
 /// What import says about pasted text that is not an identity token, instead
 /// of the decoder's Base58 error.
-pub const NOT_AN_IDENTITY_TOKEN: &str = "This is not a Better River identity token. \
+pub const NOT_AN_IDENTITY_TOKEN: &str = "This is not a River identity token. \
      A token starts with the line -----BEGIN RIVER IDENTITY-----.";
 
 /// The base58 alphabet the token is encoded with (bs58's default, the Bitcoin
@@ -3494,40 +3463,6 @@ fn complete_identity_import(
     close: impl Fn() + Copy + 'static,
 ) {
     let owner_key = export.room_owner;
-    let new_identity = export.signing_key.verifying_key();
-    // Before replacing an existing identity, set it aside with its sent direct
-    // messages so Switch identity can bring it back. If it cannot be stored,
-    // cancel the import rather than lose the identity the user has now.
-    crate::util::safe_spawn_local(async move {
-        let kept_current = match crate::components::app::freenet_api::archived_recovery::keep_identity_before_import(owner_key, new_identity).await {
-            Ok(kept) => kept.is_some(),
-            Err(e) => {
-                crate::util::defer(move || {
-                    error_msg.set(Some(format!(
-                        "Import cancelled: your current identity could not be saved first ({e}). Nothing was changed."
-                    )));
-                    success_msg.set(None);
-                });
-                return;
-            }
-        };
-        crate::util::defer(move || {
-            finish_identity_import(export, success_msg, error_msg, close, kept_current);
-        });
-    });
-}
-
-/// The commit step of [`complete_identity_import`], once any replaced identity
-/// has been stored. `restore_dms`: the imported identity was used before and
-/// may have sent direct messages kept for it.
-fn finish_identity_import(
-    export: IdentityExport,
-    mut success_msg: Signal<Option<String>>,
-    mut error_msg: Signal<Option<String>>,
-    close: impl Fn() + Copy + 'static,
-    restore_dms: bool,
-) {
-    let owner_key = export.room_owner;
     let new_sk = export.signing_key.clone();
     commit_identity(
         owner_key,
@@ -3556,25 +3491,11 @@ fn finish_identity_import(
                 }
             })
         },
-        move |applied| {
-            if !applied {
-                return;
-            }
+        move |_| {
             // Success flash. The in-place swap KEEPS `room_state`, so there is no
             // re-fetch to wait on: just confirm the import landed.
             success_msg.set(Some("Identity imported!".to_string()));
             error_msg.set(None);
-            crate::util::defer(
-                crate::components::app::freenet_api::archived_recovery::refresh_offers,
-            );
-            if restore_dms {
-                crate::util::safe_spawn_local(async move {
-                    crate::components::app::freenet_api::archived_recovery::restore_kept_dms_for(
-                        owner_key,
-                    )
-                    .await;
-                });
-            }
         },
     );
 
@@ -3668,9 +3589,6 @@ fn commit_identity(
                 return;
             };
             applied = true;
-            if changed {
-                crate::public_join::reset_on_identity_change();
-            }
             crate::components::app::chat_delegate::mark_identity_source_authoritative(
                 room_key_bytes,
             );
@@ -3877,395 +3795,6 @@ pub(crate) async fn adopt_older_identity(
         Ok(true) => Ok(()),
         _ => Err("Your identity in that room changed meanwhile, so nothing was switched.".into()),
     }
-}
-
-/// Add a newly invited member with its member_info and join event to `state`.
-/// `inviter_rejoin` restores an inviter the room pruned (with its invite
-/// chain) so the new member's chain reaches the owner. A rejected delta leaves
-/// `state` untouched, and an identity the room does not admit is an error.
-fn add_invited_member_to_state(
-    state: &mut river_core::room_state::ChatRoomStateV1,
-    params: &ChatRoomParametersV1,
-    inviter_rejoin: Option<river_core::room_state::member::MembersDelta>,
-    authorized_member: &AuthorizedMember,
-    member_info: &river_core::room_state::member_info::AuthorizedMemberInfo,
-    join_event: &river_core::room_state::message::AuthorizedMessageV1,
-) -> Result<(), String> {
-    let mut added = inviter_rejoin
-        .map(|delta| delta.into_added())
-        .unwrap_or_default();
-    added.push(authorized_member.clone());
-    let mut next = state.clone();
-    let delta = river_core::room_state::ChatRoomStateV1Delta {
-        members: Some(river_core::room_state::member::MembersDelta::new(added)),
-        member_info: Some(vec![member_info.clone()]),
-        recent_messages: Some(vec![join_event.clone()]),
-        ..Default::default()
-    };
-    next.apply_delta(state, params, &Some(delta))?;
-    if !next
-        .members
-        .members
-        .iter()
-        .any(|m| m.member.member_vk == authorized_member.member.member_vk)
-    {
-        return Err(
-            "Your current identity isn't accepted as a member here, so it can't create a new identity. Switch to a member identity or rejoin the room first."
-                .into(),
-        );
-    }
-    *state = next;
-    Ok(())
-}
-
-/// Create a fresh member identity in room `owner`, invited by the identity in
-/// use now, and switch the room to it. The replaced identity is stored first
-/// (with its sent DMs) so Switch identity can return to it. Only the owner or
-/// a listed member may invite; a newcomer is refused like `create_invitation`.
-pub(crate) async fn create_new_identity_in_room(
-    owner: VerifyingKey,
-) -> Result<(VerifyingKey, String), String> {
-    let (tx, rx) = futures::channel::oneshot::channel();
-    crate::util::defer(move || {
-        let room = ROOMS.peek().map.get(&owner).cloned();
-        let _ = tx.send(room);
-    });
-    let current = rx
-        .await
-        .map_err(|_| "The room is no longer open.".to_string())?
-        .ok_or_else(|| "That room is no longer in your list.".to_string())?;
-    let inviter = current
-        .signing_key()
-        .cloned()
-        .ok_or_else(|| "This browser doesn't hold the signing key for this room.".to_string())?;
-    let replaced = inviter.verifying_key();
-    if current.is_awaiting_initial_sync() {
-        return Err("This room hasn't finished loading yet. Try again in a moment.".into());
-    }
-    if self::invitation_builder::invite_disabled(&current) {
-        return Err(
-            "Newcomers can't create a new identity yet. Once a member sponsors you, you can."
-                .into(),
-        );
-    }
-    match current.can_participate() {
-        Ok(()) => {}
-        Err(crate::room_data::SendMessageError::UserBanned) => {
-            return Err(
-                "Your current identity is banned from this room, so it can't create a new identity."
-                    .into(),
-            );
-        }
-        Err(_) => {
-            return Err(
-                "Your current identity isn't a member of this room, so it can't create a new identity. Switch to a member identity or rejoin the room first."
-                    .into(),
-            );
-        }
-    }
-    let config = &current.room_state.configuration.configuration;
-    if current.room_state.members.members.len() >= config.max_members {
-        return Err("This room is full, so a new identity can't be added right now.".into());
-    }
-
-    let mut new_sk = SigningKey::generate(&mut rand::thread_rng());
-    let mut name = crate::nickname::generate_default_nickname(&new_sk.verifying_key());
-    if let Some(why) = river_core::room_state::member_info::nickname_refusal(name.len(), config) {
-        return Err(format!("Can't create a new identity in this room: {why}"));
-    }
-    for _ in 0..32 {
-        let new_id = MemberId::from(&new_sk.verifying_key());
-        if crate::util::name_collision::join_refusal(
-            &current.room_state,
-            &owner,
-            &current.secrets,
-            &name,
-            new_id,
-        )
-        .is_none()
-        {
-            break;
-        }
-        new_sk = SigningKey::generate(&mut rand::thread_rng());
-        name = crate::nickname::generate_default_nickname(&new_sk.verifying_key());
-    }
-    if crate::util::name_collision::join_refusal(
-        &current.room_state,
-        &owner,
-        &current.secrets,
-        &name,
-        MemberId::from(&new_sk.verifying_key()),
-    )
-    .is_some()
-    {
-        return Err("Couldn't pick a free name for the new identity. Try again.".into());
-    }
-    let new_vk = new_sk.verifying_key();
-    if new_vk == replaced {
-        return Err("Couldn't create a new identity. Try again.".into());
-    }
-
-    let member = river_core::room_state::member::Member {
-        owner_member_id: owner.into(),
-        invited_by: replaced.into(),
-        member_vk: new_vk,
-    };
-    let mut member_bytes = Vec::new();
-    ciborium::ser::into_writer(&member, &mut member_bytes)
-        .map_err(|_| "Couldn't serialize membership claim. Try again.".to_string())?;
-    let signature =
-        crate::signing::sign_member_with_fallback(current.room_key(), member_bytes, &inviter).await;
-    let authorized_member = AuthorizedMember::with_signature(member, signature);
-
-    let invitation_secrets_map: HashMap<u32, [u8; 32]> = current.secrets.clone();
-    let sealed_nickname = crate::room_data::seal_invitee_nickname(
-        &current.room_state,
-        &new_sk,
-        &owner,
-        &invitation_secrets_map,
-        &name,
-    )
-    .ok_or_else(|| {
-        "This room's secret isn't available here yet, so a new identity can't be added. \
-         Try again in a moment."
-            .to_string()
-    })?;
-    let member_info =
-        river_core::room_state::member_info::AuthorizedMemberInfo::new_with_member_key(
-            river_core::room_state::member_info::MemberInfo {
-                member_id: MemberId::from(&new_vk),
-                version: 0,
-                preferred_nickname: sealed_nickname,
-                deputies: Vec::new(),
-                kem_public_key: river_core::pq_kem::published_kem_public_key(&new_sk),
-            },
-            &new_sk,
-        );
-    let join_event = river_core::room_state::message::AuthorizedMessageV1::new(
-        river_core::room_state::message::MessageV1 {
-            room_owner: MemberId::from(&owner),
-            author: MemberId::from(&new_vk),
-            content: river_core::room_state::message::RoomMessageBody::join_event(),
-            time: crate::util::get_current_system_time().into(),
-        },
-        &new_sk,
-    );
-    let invitation_secrets: std::collections::BTreeMap<u32, [u8; 32]> =
-        if river_core::room_state::privacy::PrivacyMode::Private == config.privacy_mode {
-            current.secrets.iter().map(|(v, s)| (*v, *s)).collect()
-        } else {
-            Default::default()
-        };
-
-    #[cfg(all(target_arch = "wasm32", feature = "example-data", feature = "no-sync"))]
-    let kept = {
-        crate::components::app::freenet_api::archived_recovery::install_test_kept_identity(
-            owner,
-            identity_copy(&current),
-        );
-        Some(replaced)
-    };
-    #[cfg(not(all(target_arch = "wasm32", feature = "example-data", feature = "no-sync")))]
-    let kept = crate::components::app::freenet_api::archived_recovery::keep_identity_before_import(
-        owner, new_vk,
-    )
-    .await?;
-    if kept.is_none() {
-        return Err("The current identity could not be saved, so nothing was created.".into());
-    }
-
-    let (tx, rx) = futures::channel::oneshot::channel::<Result<(), String>>();
-    let commit_sk = new_sk.clone();
-    let member_for_state = authorized_member.clone();
-    let info_for_state = member_info.clone();
-    let join_for_state = join_event.clone();
-    let name_for_state = name.clone();
-    let commit_error = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
-    let commit_error_in_apply = commit_error.clone();
-    commit_identity(
-        owner,
-        commit_sk,
-        true,
-        move |rooms| {
-            let existing = rooms.map.get_mut(&owner)?;
-            if existing.self_verifying_key() != Some(replaced) {
-                return None;
-            }
-            let params = ChatRoomParametersV1 { owner };
-            let mut next_state = existing.room_state.clone();
-            let inviter_rejoin = existing.build_rejoin_delta().0;
-            if let Err(e) = add_invited_member_to_state(
-                &mut next_state,
-                &params,
-                inviter_rejoin,
-                &member_for_state,
-                &info_for_state,
-                &join_for_state,
-            ) {
-                *commit_error_in_apply.borrow_mut() = Some(e);
-                return None;
-            }
-            let invite_chain = next_state
-                .members
-                .get_invite_chain(&member_for_state, &params)
-                .unwrap_or_default();
-            existing.room_state = next_state;
-            let mut copy = identity_copy(existing);
-            copy.self_sk = Some(new_sk.clone());
-            copy.self_vk = Some(new_vk);
-            copy.self_authorized_member = Some(member_for_state);
-            copy.invite_chain = invite_chain;
-            copy.self_member_info = Some(info_for_state);
-            copy.self_nickname = Some(name_for_state);
-            copy.own_purges = Default::default();
-            copy.invitation_secrets = invitation_secrets;
-            if !adopt_identity_copy(existing, copy) {
-                return None;
-            }
-            Some((true, existing.build_member_info_heal(&existing.room_state)))
-        },
-        move |applied| {
-            let result = if applied {
-                Ok(())
-            } else {
-                Err(commit_error.borrow().clone().unwrap_or_else(|| {
-                    "Your identity in that room changed meanwhile, so no new identity was created."
-                        .into()
-                }))
-            };
-            let _ = tx.send(result);
-        },
-    );
-    match rx.await {
-        Ok(Ok(())) => Ok((new_vk, name)),
-        Ok(Err(e)) => Err(e),
-        Err(_) => Err("The room is no longer open.".into()),
-    }
-}
-
-/// Rename the current identity in `room` to `new_name`. Returns the stored
-/// name, or `None` when it was already the current name. Never touches
-/// another identity's record.
-fn rename_current_identity_in_room_data(
-    room: &mut crate::room_data::RoomData,
-    new_name: &str,
-) -> Result<Option<String>, String> {
-    use river_core::room_state::member_info::{AuthorizedMemberInfo, MemberInfo};
-
-    let new_name = new_name.trim();
-    if new_name.is_empty() {
-        return Err("Enter a name.".into());
-    }
-    if crate::util::display_name::contains_hidden_chars(new_name) {
-        return Err(crate::util::display_name::EMOJI_REJECTION_MESSAGE.into());
-    }
-    if let Some(reason) = river_core::room_state::member_info::nickname_refusal(
-        new_name.len(),
-        &room.room_state.configuration.configuration,
-    ) {
-        return Err(reason);
-    }
-    let signing_key = room
-        .signing_key()
-        .cloned()
-        .ok_or_else(|| "This browser doesn't hold the signing key for this room.".to_string())?;
-    let member_id = MemberId::from(&signing_key.verifying_key());
-    let names =
-        crate::util::name_collision::room_names(&room.room_state, &room.owner_vk, &room.secrets);
-    if let Some(reason) =
-        crate::util::name_collision::nickname_refusal(&names, new_name, Some(member_id))
-    {
-        return Err(reason.to_string());
-    }
-    let canonical = room
-        .room_state
-        .member_info
-        .canonical(member_id)
-        .cloned()
-        .or_else(|| {
-            room.self_member_info
-                .as_ref()
-                .filter(|cached| cached.member_info.member_id == member_id)
-                .cloned()
-        })
-        .ok_or_else(|| "Couldn't find this identity's name record in the room.".to_string())?;
-    if crate::util::display_name::display_nickname(
-        &canonical.member_info.preferred_nickname,
-        &room.secrets,
-    ) == new_name
-    {
-        return Ok(None);
-    }
-    let secret = room.get_secret().map(|(s, v)| (*s, v));
-    let sealed = crate::util::ecies::seal_for_room(
-        room.is_private(),
-        secret.as_ref().map(|(s, v)| (s, *v)),
-        new_name.as_bytes().to_vec(),
-    )
-    .ok_or_else(|| {
-        "This room's secret isn't available on this device yet, so the name can't be changed. \
-         Try again in a moment."
-            .to_string()
-    })?;
-    let cached_version = room
-        .self_member_info
-        .as_ref()
-        .filter(|cached| cached.member_info.member_id == member_id)
-        .map(|cached| cached.member_info.version)
-        .unwrap_or(0);
-    let next_version = canonical.member_info.version.max(cached_version) + 1;
-    let new_info = MemberInfo {
-        member_id,
-        version: next_version,
-        preferred_nickname: sealed,
-        deputies: canonical.member_info.deputies.clone(),
-        kem_public_key: river_core::pq_kem::published_kem_public_key(&signing_key),
-    };
-    let authorized = AuthorizedMemberInfo::new_with_member_key(new_info, &signing_key);
-    let delta = river_core::room_state::ChatRoomStateV1Delta {
-        member_info: Some(vec![authorized.clone()]),
-        members: room.build_rejoin_delta().0,
-        ..Default::default()
-    };
-    let owner = room.owner_vk;
-    room.room_state
-        .apply_delta(
-            &room.room_state.clone(),
-            &ChatRoomParametersV1 { owner },
-            &Some(delta),
-        )
-        .map_err(|e| format!("Couldn't rename this identity: {e}"))?;
-    if room
-        .room_state
-        .member_info
-        .canonical(member_id)
-        .map(|current| current.signature)
-        != Some(authorized.signature)
-    {
-        return Err("This identity can't be renamed in this room right now.".into());
-    }
-    room.record_self_nickname_edit(member_id, authorized, new_name.to_string());
-    room.rebuild_private_actions_state();
-    Ok(Some(new_name.to_string()))
-}
-
-/// Rename the room's current identity. Call in a deferred context (it mutates
-/// ROOMS and marks the room for sync).
-pub(crate) fn rename_current_identity_in_room(
-    owner: VerifyingKey,
-    new_name: &str,
-) -> Result<Option<String>, String> {
-    let result = ROOMS.with_mut(|rooms| {
-        let room = rooms
-            .map
-            .get_mut(&owner)
-            .ok_or_else(|| "That room is no longer in your list.".to_string())?;
-        rename_current_identity_in_room_data(room, new_name)
-    });
-    if matches!(result, Ok(Some(_))) {
-        crate::components::app::mark_needs_sync(owner);
-    }
-    result
 }
 
 #[component]
@@ -4543,7 +4072,7 @@ pub fn ImportIdentityModal(is_active: Signal<bool>) -> Element {
                     "Import Identity"
                 }
                 p { class: "text-[13px] text-text-muted mb-3",
-                    "Paste a Better River identity token exported from another client."
+                    "Paste a River identity token exported from another client."
                 }
                 textarea {
                     "aria-label": "Identity token",
@@ -4651,7 +4180,7 @@ pub fn ImportIdentityModal(is_active: Signal<bool>) -> Element {
                             div {
                                 "data-testid": "import-identity-migration-incomplete",
                                 class: "mt-3 text-sm text-warning-text",
-                                "Some rooms from an earlier version of Better River may not have finished moving over. Importing now could overwrite one of them. Better River keeps trying on each load; import anyway only if you know the room is not one of them."
+                                "Some rooms from an earlier version of River may not have finished moving over. Importing now could overwrite one of them. River keeps trying on each load; import anyway only if you know the room is not one of them."
                             }
                             div { class: "flex justify-end mt-2",
                                 button {
@@ -4672,7 +4201,7 @@ pub fn ImportIdentityModal(is_active: Signal<bool>) -> Element {
                             div {
                                 "data-testid": "import-identity-migration-unresolved",
                                 class: "mt-3 text-sm text-warning-text",
-                                "Rooms from an earlier version of Better River on this node haven't answered yet. Importing now could replace the identity one of them brings back. Better River keeps checking on each load; import anyway only if you know the room is not one of them."
+                                "Rooms from an earlier version of River on this node haven't answered yet. Importing now could replace the identity one of them brings back. River keeps checking on each load; import anyway only if you know the room is not one of them."
                             }
                             div { class: "flex justify-end mt-2",
                                 button {
@@ -4770,261 +4299,6 @@ mod tests {
         keyless.self_sk = None;
         assert!(!adopt_identity_copy(&mut live, keyless));
         assert_eq!(live.self_nickname.as_deref(), Some("New"));
-    }
-
-    #[test]
-    fn adding_an_invited_identity_keeps_it_as_a_member_with_its_name_and_join_event() {
-        use river_core::room_state::configuration::{AuthorizedConfigurationV1, Configuration};
-        use river_core::room_state::member::{AuthorizedMember, Member};
-        use river_core::room_state::member_info::{AuthorizedMemberInfo, MemberInfo};
-        use river_core::room_state::message::{AuthorizedMessageV1, MessageV1, RoomMessageBody};
-        use river_core::room_state::privacy::SealedBytes;
-
-        let owner_sk = SigningKey::from_bytes(&[71u8; 32]);
-        let owner = owner_sk.verifying_key();
-        let params = ChatRoomParametersV1 { owner };
-        let mut room = crate::room_data::test_minimal_room_data(owner);
-        room.room_state.configuration = AuthorizedConfigurationV1::new(
-            Configuration {
-                owner_member_id: owner.into(),
-                ..Default::default()
-            },
-            &owner_sk,
-        );
-        let new_sk = SigningKey::from_bytes(&[72u8; 32]);
-        let new_vk = new_sk.verifying_key();
-        let new_id = MemberId::from(&new_vk);
-        let member = AuthorizedMember::new(
-            Member {
-                owner_member_id: owner.into(),
-                invited_by: owner.into(),
-                member_vk: new_vk,
-            },
-            &owner_sk,
-        );
-        let info = AuthorizedMemberInfo::new_with_member_key(
-            MemberInfo {
-                member_id: new_id,
-                version: 0,
-                preferred_nickname: SealedBytes::public(b"New Me".to_vec()),
-                deputies: Vec::new(),
-                kem_public_key: None,
-            },
-            &new_sk,
-        );
-        let join = AuthorizedMessageV1::new(
-            MessageV1 {
-                room_owner: owner.into(),
-                author: new_id,
-                content: RoomMessageBody::join_event(),
-                time: crate::util::get_current_system_time().into(),
-            },
-            &new_sk,
-        );
-
-        add_invited_member_to_state(&mut room.room_state, &params, None, &member, &info, &join)
-            .expect("the room accepts the invited identity");
-        assert!(room
-            .room_state
-            .members
-            .members
-            .iter()
-            .any(|m| m.member.member_vk == new_vk));
-        assert!(room
-            .room_state
-            .member_info
-            .member_info
-            .iter()
-            .any(|i| i.member_info.member_id == new_id));
-        assert!(room
-            .room_state
-            .recent_messages
-            .messages
-            .iter()
-            .any(|m| m.id() == join.id()));
-        assert!(
-            room.room_state
-                .members
-                .get_invite_chain(&member, &params)
-                .unwrap()
-                .is_empty(),
-            "invited directly by the owner, so the chain holds no intermediate member"
-        );
-    }
-
-    #[test]
-    fn a_new_identity_carries_its_pruned_inviters_chain_and_refuses_an_unadmitted_one() {
-        use river_core::room_state::configuration::{AuthorizedConfigurationV1, Configuration};
-        use river_core::room_state::member::{AuthorizedMember, Member, MembersDelta};
-        use river_core::room_state::member_info::{AuthorizedMemberInfo, MemberInfo};
-        use river_core::room_state::message::{AuthorizedMessageV1, MessageV1, RoomMessageBody};
-        use river_core::room_state::privacy::SealedBytes;
-
-        let owner_sk = SigningKey::from_bytes(&[73u8; 32]);
-        let owner = owner_sk.verifying_key();
-        let inviter_sk = SigningKey::from_bytes(&[74u8; 32]);
-        let inviter_vk = inviter_sk.verifying_key();
-        let new_sk = SigningKey::from_bytes(&[75u8; 32]);
-        let new_vk = new_sk.verifying_key();
-        let params = ChatRoomParametersV1 { owner };
-        let mut room = crate::room_data::test_minimal_room_data(owner);
-        room.room_state.configuration = AuthorizedConfigurationV1::new(
-            Configuration {
-                owner_member_id: owner.into(),
-                ..Default::default()
-            },
-            &owner_sk,
-        );
-        // The inviter's record was pruned from the room; its proof is kept
-        // locally, so creating a new identity has to put the chain back.
-        let inviter = AuthorizedMember::new(
-            Member {
-                owner_member_id: owner.into(),
-                invited_by: owner.into(),
-                member_vk: inviter_vk,
-            },
-            &owner_sk,
-        );
-        let new_member = AuthorizedMember::new(
-            Member {
-                owner_member_id: owner.into(),
-                invited_by: MemberId::from(&inviter_vk),
-                member_vk: new_vk,
-            },
-            &inviter_sk,
-        );
-        let info = AuthorizedMemberInfo::new_with_member_key(
-            MemberInfo {
-                member_id: MemberId::from(&new_vk),
-                version: 0,
-                preferred_nickname: SealedBytes::public(b"New Me".to_vec()),
-                deputies: Vec::new(),
-                kem_public_key: None,
-            },
-            &new_sk,
-        );
-        let join = AuthorizedMessageV1::new(
-            MessageV1 {
-                room_owner: owner.into(),
-                author: MemberId::from(&new_vk),
-                content: RoomMessageBody::join_event(),
-                time: crate::util::get_current_system_time().into(),
-            },
-            &new_sk,
-        );
-
-        let mut without = room.room_state.clone();
-        let err =
-            add_invited_member_to_state(&mut without, &params, None, &new_member, &info, &join)
-                .unwrap_err();
-        assert!(err.contains("isn't accepted as a member"), "{err}");
-        assert!(without.members.members.is_empty());
-
-        let mut with = room.room_state.clone();
-        add_invited_member_to_state(
-            &mut with,
-            &params,
-            Some(MembersDelta::new(vec![inviter.clone()])),
-            &new_member,
-            &info,
-            &join,
-        )
-        .expect("the inviter chain lets the room admit the new identity");
-        assert!(with
-            .members
-            .members
-            .iter()
-            .any(|m| m.member.member_vk == new_vk));
-        assert!(with
-            .members
-            .members
-            .iter()
-            .any(|m| m.member.member_vk == inviter_vk));
-        let chain = with.members.get_invite_chain(&new_member, &params).unwrap();
-        assert!(chain.iter().any(|m| m.member.member_vk == inviter_vk));
-        assert!(with
-            .member_info
-            .canonical(MemberId::from(&new_vk))
-            .is_some());
-    }
-
-    #[test]
-    fn renaming_the_current_identity_updates_its_signed_record_and_refuses_bad_names() {
-        use river_core::room_state::configuration::{AuthorizedConfigurationV1, Configuration};
-        use river_core::room_state::member_info::{AuthorizedMemberInfo, MemberInfo};
-        use river_core::room_state::privacy::{PrivacyMode, SealedBytes};
-
-        let owner_sk = SigningKey::from_bytes(&[81u8; 32]);
-        let owner = owner_sk.verifying_key();
-        let owner_id = MemberId::from(&owner);
-        let mut room = crate::room_data::test_minimal_room_data(owner);
-        room.self_sk = Some(owner_sk.clone());
-        room.self_vk = Some(owner);
-        room.self_nickname = Some("Old Name".into());
-        room.room_state.configuration = AuthorizedConfigurationV1::new(
-            Configuration {
-                owner_member_id: owner_id,
-                ..Default::default()
-            },
-            &owner_sk,
-        );
-        room.room_state
-            .member_info
-            .member_info
-            .push(AuthorizedMemberInfo::new_with_member_key(
-                MemberInfo {
-                    member_id: owner_id,
-                    version: 0,
-                    preferred_nickname: SealedBytes::public(b"Old Name".to_vec()),
-                    deputies: Vec::new(),
-                    kem_public_key: None,
-                },
-                &owner_sk,
-            ));
-
-        assert_eq!(
-            rename_current_identity_in_room_data(&mut room, "  Alice  ").unwrap(),
-            Some("Alice".to_string())
-        );
-        let canonical = room.room_state.member_info.canonical(owner_id).unwrap();
-        assert_eq!(canonical.member_info.version, 1);
-        assert_eq!(
-            display_nickname(&canonical.member_info.preferred_nickname, &room.secrets),
-            "Alice"
-        );
-        assert_eq!(room.self_nickname.as_deref(), Some("Alice"));
-        assert_eq!(
-            room.self_member_info.as_ref().unwrap().member_info.version,
-            1
-        );
-
-        // Saving the same name again is a no-op, not a new version.
-        assert_eq!(
-            rename_current_identity_in_room_data(&mut room, "Alice").unwrap(),
-            None
-        );
-        assert_eq!(
-            room.room_state
-                .member_info
-                .canonical(owner_id)
-                .unwrap()
-                .member_info
-                .version,
-            1
-        );
-
-        assert!(rename_current_identity_in_room_data(&mut room, "   ").is_err());
-        assert!(rename_current_identity_in_room_data(&mut room, "Bad \u{1f6e1}").is_err());
-        assert_eq!(room.self_nickname.as_deref(), Some("Alice"));
-
-        let mut private = room.clone();
-        let mut config = private.room_state.configuration.configuration.clone();
-        config.privacy_mode = PrivacyMode::Private;
-        config.configuration_version += 1;
-        private.room_state.configuration = AuthorizedConfigurationV1::new(config, &owner_sk);
-        assert!(private.secrets.is_empty());
-        assert!(rename_current_identity_in_room_data(&mut private, "Bob").is_err());
-        assert_eq!(private.self_nickname.as_deref(), Some("Alice"));
     }
 
     /// freenet/river#1219: what the identity-import dialog shows for each
@@ -10900,7 +10174,7 @@ mod tests {
 
         #[test]
         fn the_message_says_what_a_token_looks_like() {
-            assert!(NOT_AN_IDENTITY_TOKEN.contains("not a Better River identity token"));
+            assert!(NOT_AN_IDENTITY_TOKEN.contains("not a River identity token"));
             assert!(NOT_AN_IDENTITY_TOKEN.contains("-----BEGIN RIVER IDENTITY-----"));
             assert!(!NOT_AN_IDENTITY_TOKEN.contains("Base58"));
             assert!(!NOT_AN_IDENTITY_TOKEN.contains('\u{2014}'));

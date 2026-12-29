@@ -223,7 +223,7 @@ const GIT_COMMIT: &str = env!("GIT_COMMIT_HASH");
 #[component]
 pub fn App() -> Element {
     info!(
-        "Better River UI loaded - Built: {} | Commit: {}",
+        "River UI loaded - Built: {} | Commit: {}",
         BUILD_TIMESTAMP_ISO, GIT_COMMIT
     );
 
@@ -279,7 +279,6 @@ pub fn App() -> Element {
         damaged_invitation,
         invite_member: Signal::new(false),
         export_identity: Signal::new(false),
-        switch_identity: Signal::new(false),
         join_with_code: Signal::new(false),
         import_identity: Signal::new(false),
     });

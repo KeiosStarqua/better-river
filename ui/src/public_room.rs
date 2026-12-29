@@ -149,8 +149,8 @@ pub fn owner_key_b58(owner_vk: &VerifyingKey) -> String {
         .into_string()
 }
 
-/// The Better River web container's contract id: the app a public link opens.
-const RIVER_WEB_APP: &str = "HY5wV8vCmrUbdsDSyyfoUA3P3eiGLi1Wwo2hVVETzQUF";
+/// The River web container's contract id: the app a public link opens.
+const RIVER_WEB_APP: &str = include_str!("../../published-contract/contract-id.txt");
 
 /// `https://freenet.org/open#<River web container id>/?room=<owner key>`: the
 /// share-link form, which opens River on the reader's own node whatever host

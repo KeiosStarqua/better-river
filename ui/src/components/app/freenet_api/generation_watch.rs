@@ -273,11 +273,6 @@ pub(crate) fn watched_pointers(
         .collect()
 }
 
-/// Better River ships through its own static website contract, so upstream
-/// River's pointer records no longer describe this app's builds. Watching
-/// them would reload the tab whenever River re-keys.
-const WATCH_RIVER_POINTERS: bool = false;
-
 static WATCHED: LazyLock<Vec<Watched>> = LazyLock::new(|| {
     let watched = watched_pointers(POINTER_AUTHOR_VK, POINTER_RECORDS, Artifact::embedded_wasm);
     for w in &watched {
@@ -1570,7 +1565,7 @@ mod runtime {
     /// does not survive a WebSocket reconnect, so this runs each time.
     pub fn on_connected() {
         READY.store(true, Ordering::SeqCst);
-        if !WATCH_RIVER_POINTERS || WATCHED.is_empty() {
+        if WATCHED.is_empty() {
             return;
         }
         refresh_notice();
@@ -1592,7 +1587,7 @@ mod runtime {
     /// The page became visible with a live connection: re-check, at most
     /// every [`VISIBLE_RECHECK_MIN_MS`].
     pub fn on_page_visible() {
-        if !WATCH_RIVER_POINTERS || WATCHED.is_empty() {
+        if WATCHED.is_empty() {
             return;
         }
         let last = LAST_CHECK_MS.load(Ordering::SeqCst);

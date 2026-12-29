@@ -23,7 +23,7 @@ async function setLoadState(page: Page, state: RoomsLoadState) {
   await callRiverTest(page, "setRoomsLoadState", state);
 }
 
-const WELCOME = "Welcome to Better River";
+const WELCOME = "Welcome to River";
 
 for (const { label, viewport, isMobile } of [
   // The mobile case is the reported bug…

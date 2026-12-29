@@ -218,7 +218,7 @@ test.describe("Connection error details", () => {
     await expect(page.getByTestId("toast-message")).toHaveText("Error details copied");
     const [copied] = await clipboardWrites(page);
     expect(copied).toMatch(
-      /^Better River: Disconnected\nConnection closed\nWebSocket error: request error: .*"source":"close".*\nTime: \d{4}-\d\d-\d\dT[^\n]+\nBuild: [^\n]+/
+      /^River: Disconnected\nConnection closed\nWebSocket error: request error: .*"source":"close".*\nTime: \d{4}-\d\d-\d\dT[^\n]+\nBuild: [^\n]+/
     );
 
     // The shown card copies too: unlike an explain-only card, it takes clicks.
@@ -236,7 +236,7 @@ test.describe("Connection error details", () => {
     await expect(tooltipOf(pill(page))).toContainText("The node went away");
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("toast-message")).toHaveText("Error details copied");
-    expect((await clipboardWrites(page))[0]).toMatch(/^Better River: Disconnected\nThe node went away\n/);
+    expect((await clipboardWrites(page))[0]).toMatch(/^River: Disconnected\nThe node went away\n/);
   });
 
   test("the last error stays explained while reconnecting, until Connected", { tag: "@chromium-only" }, async ({ page }) => {
@@ -252,7 +252,7 @@ test.describe("Connection error details", () => {
     await expect(tooltipOf(pill(page))).toContainText("Connection closed");
     await pill(page).click();
     await expect(page.getByTestId("toast-message")).toHaveText("Error details copied");
-    expect((await clipboardWrites(page))[0]).toMatch(/^Better River: Disconnected\nConnection closed\n/);
+    expect((await clipboardWrites(page))[0]).toMatch(/^River: Disconnected\nConnection closed\n/);
 
     await setStatus(page, "disconnected");
     await expect(pillLabel(page)).toHaveText("Disconnected");
@@ -381,7 +381,7 @@ test.describe("Room sync error details", () => {
     await expect(page.getByTestId("toast-message")).toHaveText("Error details copied");
     const [copied] = await clipboardWrites(page);
     expect(copied).toMatch(
-      /^Better River: Room not found\nThis room could not be found on the network — it may have been removed\.\nInitial sync failed 10 times\nTime: /
+      /^River: Room not found\nThis room could not be found on the network — it may have been removed\.\nInitial sync failed 10 times\nTime: /
     );
 
     await expectCardCopies(page, banner, copied);

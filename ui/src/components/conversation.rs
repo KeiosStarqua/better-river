@@ -3931,12 +3931,14 @@ pub fn Conversation() -> Element {
                                 // absent — so this is Some. Matched rather than
                                 // unwrapped so an absent key renders nothing
                                 // instead of panicking the whole conversation.
-                                // An open-admission room lets any held identity join
-                                // with its first message (a pruned newcomer re-admits,
-                                // a switched-in saved identity joins fresh). Other
-                                // rooms keep the invite-only notice.
-                                let join_note = crate::public_join::join_note_for(room_data);
-                                match (join_note, room_data.self_verifying_key()) {
+                                // An open-admission member the room pruned: the
+                                // next message re-admits with the same key.
+                                let readmit_note = if room_data.is_pruned_open_member() {
+                                    crate::public_join::readmit_note_for(room_data)
+                                } else {
+                                    None
+                                };
+                                match (readmit_note, room_data.self_verifying_key()) {
                                     (Some(note), _) => {
                                         let join_key = crate::public_room::owner_key_b58(&room_data.owner_vk);
                                         rsx! {
@@ -4085,10 +4087,10 @@ pub fn Conversation() -> Element {
                                     img {
                                         class: "w-24 h-24 mb-6 opacity-50",
                                         src: asset!("/assets/river_logo.svg"),
-                                        alt: "Better River Logo"
+                                        alt: "River Logo"
                                     }
                                     h1 { class: "text-2xl font-semibold text-text mb-2",
-                                        "Welcome to Better River"
+                                        "Welcome to River"
                                     }
                                     p { class: "text-text-muted",
                                         "Create a new room, or get invited to an existing one."
