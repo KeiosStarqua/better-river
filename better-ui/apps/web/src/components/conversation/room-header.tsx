@@ -30,6 +30,7 @@ import {
 import { useAppStore } from '#/lib/store'
 import type { Room } from '#/lib/types'
 import { copyToClipboard } from './clipboard'
+import { Markdown } from './markdown'
 
 const headerIconButtonClass =
   'inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50'
@@ -97,12 +98,17 @@ export function RoomHeader({ room }: { room: Room }) {
           </button>
         </div>
 
-        <p
-          className="mt-0.5 truncate text-xs text-text-muted"
-          title={room.topic || room.description}
-        >
-          {room.topic || room.description}
-        </p>
+        {(room.topic || room.description) && (
+          <div
+            data-testid="room-header-description"
+            className="mt-0.5 max-h-[calc(1lh+4px)] overflow-hidden"
+          >
+            <Markdown
+              text={room.topic || room.description}
+              className="truncate text-xs leading-normal text-text-muted [&_*]:my-0 [&_p]:inline [&_a]:underline"
+            />
+          </div>
+        )}
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5">

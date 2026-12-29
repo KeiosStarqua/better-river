@@ -1,5 +1,11 @@
 import { Fragment, useMemo, type ReactNode } from 'react'
 import { cn } from '@better-river/ui/lib/utils'
+import {
+  isBehindFreenetGateway,
+  parseFreenetLink,
+  resolveAnchor,
+  trimBareFreenetToken,
+} from '#/lib/freenet-links'
 
 export interface MentionTarget {
   id: string
@@ -20,28 +26,11 @@ interface InlineContext {
   memberRegex: RegExp | null
   genericMentionRegex: RegExp
   onMentionClick?: (memberId: string) => void
+  behindGateway: boolean
 }
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-function sanitizeUrl(raw: string): string | null {
-  const value = raw.trim()
-  if (!/^(https?:\/\/|mailto:)/i.test(value)) return null
-  try {
-    const parsed = new URL(value)
-    if (
-      parsed.protocol === 'http:' ||
-      parsed.protocol === 'https:' ||
-      parsed.protocol === 'mailto:'
-    ) {
-      return value
-    }
-  } catch {
-    return null
-  }
-  return null
 }
 
 function countChar(value: string, char: string): number {
@@ -105,14 +94,27 @@ function renderPlainText(text: string, keyPrefix: string, ctx: InlineContext): R
   return out
 }
 
-const INLINE_RE =
-  /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\(([^)\s<>"']+)\)|(https?:\/\/[^\s<>"']+)|\*([^*\n]+)\*/g
+const INLINE_RE = new RegExp(
+  [
+    '`([^`\\n]+)`', // 1 inline code
+    '\\*\\*([^*\\n]+)\\*\\*', // 2 strong
+    '!\\[([^\\]\\n]*)\\]\\(([^)\\n]*)\\)', // 3 image alt, 4 image src
+    // 5 link label, 6 href, 7-9 title ("…", '…', (…))
+    '\\[([^\\]\\n]+)\\]\\(\\s*((?:[^()\\s<>"\']|\\([^()\\s]*\\))+)(?:\\s+(?:"([^"\\n]*)"|\'([^\'\\n]*)\'|\\(([^()\\n]*)\\)))?\\s*\\)',
+    '<((?:https?:\\/\\/|mailto:|freenet:(?:\\/\\/)?)[^>\\s]+)>', // 10 angle autolink
+    '(?<![A-Za-z0-9])(freenet:(?:\\/\\/)?[^\\s<>"\']+)', // 11 bare freenet link
+    '(https?:\\/\\/[^\\s<>"\']+)', // 12 bare http(s) link
+    '\\*([^*\\n]+)\\*', // 13 italic
+  ].join('|'),
+  'g',
+)
 
 function renderInline(
   text: string,
   ctx: InlineContext,
   keyPrefix: string,
   depth = 0,
+  inLink = false,
 ): ReactNode[] {
   if (!text) return []
   if (depth > 4) return [text]
@@ -126,7 +128,13 @@ function renderInline(
       continue
     }
     if (match.index > last) {
-      out.push(...renderPlainText(text.slice(last, match.index), `${keyPrefix}-t${last}`, ctx))
+      out.push(
+        ...renderPlainText(
+          text.slice(last, match.index),
+          `${keyPrefix}-t${last}`,
+          ctx,
+        ),
+      )
     }
     const key = `${keyPrefix}-i${match.index}`
     if (match[1] !== undefined) {
@@ -138,43 +146,150 @@ function renderInline(
     } else if (match[2] !== undefined) {
       out.push(
         <strong key={key} className="font-semibold text-text">
-          {renderInline(match[2], ctx, key, depth + 1)}
+          {renderInline(match[2], ctx, key, depth + 1, inLink)}
         </strong>,
       )
     } else if (match[3] !== undefined && match[4] !== undefined) {
-      const label = match[3]
-      const safe = sanitizeUrl(match[4])
-      if (safe) {
-        out.push(
-          <a
-            key={key}
-            href={safe}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {renderInline(label, ctx, key, depth + 1)}
-          </a>,
-        )
+      // Images are shown as their alt text and address, never rendered.
+      const alt = match[3]
+      const src = match[4].trim().split(/\s+/)[0] ?? ''
+      const label = alt && src ? `${alt} (${src})` : alt || src
+      if (label) out.push(label)
+    } else if (match[5] !== undefined && match[6] !== undefined) {
+      const labelRaw = match[5]
+      const title = match[7] ?? match[8] ?? match[9]
+      const renderLabel = (override?: string) =>
+        renderInline(override ?? labelRaw, ctx, key, depth + 1, true)
+      if (inLink) {
+        out.push(<span key={key}>{renderLabel()}</span>)
       } else {
-        out.push(<span key={key}>{renderInline(label, ctx, key, depth + 1)}</span>)
+        // A nested angle autolink in a label is flattened to its text, so
+        // `[<freenet:A>](https://evil/)` still opens A.
+        const nestedAngle = /^<([^<>\s]+)>$/.exec(labelRaw)
+        const labelText = nestedAngle ? nestedAngle[1]! : labelRaw
+        const hasLabelMarkup = nestedAngle
+          ? false
+          : /[`*<>[\]]/.test(labelRaw)
+        const resolved = resolveAnchor({
+          href: match[6],
+          labelText,
+          hasLabelMarkup,
+          title,
+          behindGateway: ctx.behindGateway,
+        })
+        if (resolved) {
+          out.push(
+            <a
+              key={key}
+              href={resolved.href}
+              title={resolved.title || undefined}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {renderLabel(resolved.label)}
+            </a>,
+          )
+        } else {
+          out.push(<span key={key}>{renderLabel()}</span>)
+        }
       }
-    } else if (match[5] !== undefined) {
-      const { url, trailing } = trimUrl(match[5])
-      const safe = sanitizeUrl(url)
-      if (safe) {
-        out.push(
-          <a key={key} href={safe} target="_blank" rel="noopener noreferrer">
-            {url}
-          </a>,
-        )
+    } else if (match[10] !== undefined) {
+      const target = match[10]
+      if (/^freenet:/i.test(target)) {
+        const share = !inLink && ctx.behindGateway ? parseFreenetLink(target) : null
+        if (share) {
+          out.push(
+            <a
+              key={key}
+              href={share.localPath}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {target}
+            </a>,
+          )
+        } else {
+          out.push(target)
+        }
+      } else if (inLink) {
+        out.push(target)
       } else {
-        out.push(<span key={key}>{url}</span>)
+        const resolved = resolveAnchor({
+          href: target,
+          labelText: target,
+          hasLabelMarkup: false,
+          behindGateway: ctx.behindGateway,
+        })
+        if (resolved) {
+          out.push(
+            <a
+              key={key}
+              href={resolved.href}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {resolved.label ?? target}
+            </a>,
+          )
+        } else {
+          out.push(target)
+        }
+      }
+    } else if (match[11] !== undefined) {
+      const raw = match[11]
+      if (inLink || !ctx.behindGateway) {
+        out.push(raw)
+      } else {
+        const token = trimBareFreenetToken(raw)
+        const share = parseFreenetLink(token)
+        if (share) {
+          out.push(
+            <a
+              key={key}
+              href={share.localPath}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {token}
+            </a>,
+          )
+          const trailing = raw.slice(token.length)
+          if (trailing) out.push(trailing)
+        } else {
+          out.push(raw)
+        }
+      }
+    } else if (match[12] !== undefined) {
+      const { url, trailing } = trimUrl(match[12])
+      if (inLink) {
+        out.push(url)
+      } else {
+        const resolved = resolveAnchor({
+          href: url,
+          labelText: url,
+          hasLabelMarkup: false,
+          behindGateway: ctx.behindGateway,
+        })
+        if (resolved) {
+          out.push(
+            <a
+              key={key}
+              href={resolved.href}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {resolved.label ?? url}
+            </a>,
+          )
+        } else {
+          out.push(url)
+        }
       }
       if (trailing) out.push(trailing)
-    } else if (match[6] !== undefined) {
+    } else if (match[13] !== undefined) {
       out.push(
         <em key={key} className="italic">
-          {renderInline(match[6], ctx, key, depth + 1)}
+          {renderInline(match[13], ctx, key, depth + 1, inLink)}
         </em>,
       )
     }
@@ -345,6 +460,9 @@ function parseBlocks(text: string, ctx: InlineContext): ReactNode[] {
 }
 
 export function Markdown({ text, members, onMentionClick, className }: MarkdownProps) {
+  const behindGateway =
+    typeof window !== 'undefined' &&
+    isBehindFreenetGateway(window.location.pathname)
   const ctx = useMemo<InlineContext>(() => {
     const memberByLower = new Map<string, MentionTarget>()
     const names = new Set<string>()
@@ -369,8 +487,9 @@ export function Markdown({ text, members, onMentionClick, className }: MarkdownP
       memberRegex,
       genericMentionRegex: /(?<![\w.])@[A-Za-z][\w-]*/g,
       onMentionClick,
+      behindGateway,
     }
-  }, [members, onMentionClick])
+  }, [members, onMentionClick, behindGateway])
 
   return (
     <div
