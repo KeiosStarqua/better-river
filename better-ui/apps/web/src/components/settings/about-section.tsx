@@ -1,4 +1,4 @@
-import { InfoIcon } from '@phosphor-icons/react'
+import { CodeIcon, InfoIcon } from '@phosphor-icons/react'
 import { Badge } from '@better-river/ui/components/badge'
 import { SectionCard } from './section-card'
 
@@ -52,6 +52,17 @@ export function AboutSection() {
         </a>
         .
       </p>
+
+      <a
+        href="https://tangled.org/taquangkhoi.tngl.sh/better-river"
+        target="_blank"
+        rel="noreferrer"
+        className="inline-flex w-fit items-center gap-1.5 rounded py-1 text-sm text-link underline-offset-2 outline-none hover:text-link-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+        data-testid="about-source-link"
+      >
+        <CodeIcon className="size-4" aria-hidden="true" />
+        Source code on Tangled
+      </a>
     </SectionCard>
   )
 }
