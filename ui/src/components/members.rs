@@ -3668,6 +3668,9 @@ fn commit_identity(
                 return;
             };
             applied = true;
+            if changed {
+                crate::public_join::reset_on_identity_change();
+            }
             crate::components::app::chat_delegate::mark_identity_source_authoritative(
                 room_key_bytes,
             );
