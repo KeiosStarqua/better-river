@@ -15,7 +15,8 @@ use crate::components::app::freenet_api::archived_recovery::{
 };
 use crate::components::app::{CURRENT_ROOM, ROOMS};
 use crate::components::conversation::avatar;
-use crate::components::icons::{line_icon, IMPORT_ICON_PATH, PLUS_ICON_PATH};
+use crate::components::icons::{line_icon, EDIT_ICON_PATH, IMPORT_ICON_PATH, PLUS_ICON_PATH};
+use crate::components::members::rename_current_identity_in_room;
 use crate::components::user_wait_dots::LocalModals;
 use crate::room_data::RoomData;
 use crate::util::signal_guard;
@@ -229,6 +230,9 @@ pub(crate) fn SwitchIdentityModal(is_active: Signal<bool>) -> Element {
     let mut loaded_for = use_signal(|| None::<VerifyingKey>);
     let mut busy = use_signal(|| None::<VerifyingKey>);
     let mut creating = use_signal(|| false);
+    let mut renaming = use_signal(|| false);
+    let mut rename_text = use_signal(String::new);
+    let mut rename_error = use_signal(|| None::<String>);
     let mut error = use_signal(|| None::<String>);
     let mut notice = use_signal(|| None::<String>);
     // Which (open, room) the effect last handled: a contended nudge or a
@@ -262,6 +266,9 @@ pub(crate) fn SwitchIdentityModal(is_active: Signal<bool>) -> Element {
         load_generation.set(mine);
         busy.set(None);
         creating.set(false);
+        renaming.set(false);
+        rename_text.set(String::new());
+        rename_error.set(None);
         error.set(None);
         notice.set(None);
         loaded_for.set(None);
@@ -304,6 +311,23 @@ pub(crate) fn SwitchIdentityModal(is_active: Signal<bool>) -> Element {
         });
     });
 
+    let commit_rename = use_callback(move |(owner, value): (VerifyingKey, String)| {
+        crate::util::defer(
+            move || match rename_current_identity_in_room(owner, &value) {
+                Ok(Some(name)) => {
+                    renaming.set(false);
+                    rename_error.set(None);
+                    notice.set(Some(format!("Renamed to {name}.")));
+                }
+                Ok(None) => {
+                    renaming.set(false);
+                    rename_error.set(None);
+                }
+                Err(e) => rename_error.set(Some(e)),
+            },
+        );
+    });
+
     signal_guard::anchor();
     let open = match is_active.try_read() {
         Ok(open) => *open,
@@ -334,6 +358,20 @@ pub(crate) fn SwitchIdentityModal(is_active: Signal<bool>) -> Element {
     };
     let creating_now = match creating.try_read() {
         Ok(creating) => *creating,
+        Err(_) => {
+            signal_guard::schedule_nudge();
+            return rsx! {};
+        }
+    };
+    let renaming_now = match renaming.try_read() {
+        Ok(renaming) => *renaming,
+        Err(_) => {
+            signal_guard::schedule_nudge();
+            return rsx! {};
+        }
+    };
+    let rename_error_text = match rename_error.try_read() {
+        Ok(error) => error.clone(),
         Err(_) => {
             signal_guard::schedule_nudge();
             return rsx! {};
@@ -413,26 +451,125 @@ pub(crate) fn SwitchIdentityModal(is_active: Signal<bool>) -> Element {
 
                 div { class: "space-y-2",
                     if let Some(row) = current_row {
-                        div {
-                            "data-testid": "identity-row-{row.member_id}",
-                            "data-current": "true",
-                            class: "flex items-center gap-3 rounded-xl border border-border bg-surface px-3 py-2.5",
-                            span {
-                                "aria-hidden": "true",
-                                class: format!(
-                                    "msg-avatar member-avatar{}",
-                                    if row.hue.is_some() { " msg-avatar-hued" } else { "" },
-                                ),
-                                style: avatar::avatar_style(row.hue),
-                                "{row.initials}"
+                        if renaming_now {
+                            div {
+                                "data-testid": "identity-row-{row.member_id}",
+                                "data-current": "true",
+                                class: "rounded-xl border border-border bg-surface px-3 py-3",
+                                label {
+                                    r#for: "identity-rename-input",
+                                    class: "block text-[12px] font-medium text-text-muted",
+                                    "Identity name"
+                                }
+                                input {
+                                    id: "identity-rename-input",
+                                    "data-testid": "identity-rename-input",
+                                    r#type: "text",
+                                    class: "mt-1.5 w-full px-3 py-2 bg-panel border border-border rounded-lg text-[15px] font-medium text-text focus:outline-none focus:border-link",
+                                    "aria-label": "Identity name",
+                                    value: "{rename_text}",
+                                    disabled: creating_now || busy_identity.is_some(),
+                                    oninput: move |evt| {
+                                        rename_text.set(evt.value());
+                                        if rename_error.try_read().is_ok_and(|e| e.is_some()) {
+                                            crate::util::defer(move || rename_error.set(None));
+                                        }
+                                    },
+                                    onmounted: move |cx| {
+                                        let element = cx.data();
+                                        crate::util::safe_spawn_local(async move {
+                                            let _ = element.set_focus(true).await;
+                                        });
+                                    },
+                                    onkeydown: move |evt: KeyboardEvent| {
+                                        if evt.key() == Key::Enter {
+                                            evt.prevent_default();
+                                            evt.stop_propagation();
+                                            commit_rename.call((owner, rename_text()));
+                                        } else if evt.key() == Key::Escape {
+                                            evt.prevent_default();
+                                            evt.stop_propagation();
+                                            crate::util::defer(move || {
+                                                renaming.set(false);
+                                                rename_error.set(None);
+                                            });
+                                        }
+                                    },
+                                }
+                                if let Some(err) = rename_error_text.clone() {
+                                    p {
+                                        "data-testid": "identity-rename-error",
+                                        role: "alert",
+                                        class: "mt-1.5 text-[12.5px] text-danger",
+                                        "{err}"
+                                    }
+                                }
+                                div { class: "mt-2.5 flex items-center justify-end gap-2",
+                                    button {
+                                        "data-testid": "identity-rename-cancel",
+                                        r#type: "button",
+                                        class: "px-3 py-1.5 rounded-lg text-[13px] font-medium text-text-secondary hover:text-text hover:bg-surface-hover transition-colors",
+                                        onclick: move |_| crate::util::defer(move || {
+                                            renaming.set(false);
+                                            rename_error.set(None);
+                                        }),
+                                        "Cancel"
+                                    }
+                                    button {
+                                        "data-testid": "identity-rename-save",
+                                        r#type: "button",
+                                        class: "px-3 py-1.5 bg-accent text-white text-[13px] font-semibold rounded-lg hover:opacity-90 transition-opacity",
+                                        onclick: move |_| commit_rename.call((owner, rename_text())),
+                                        "Save name"
+                                    }
+                                }
                             }
-                            span { class: "min-w-0 flex-1",
-                                span { class: "block truncate text-[15px] font-semibold text-text", title: "{row.name}", "{row.name}" }
-                                span { class: "block truncate text-[13px] text-text-muted", "Member ID {row.member_id}" }
-                            }
-                            span {
-                                class: "flex-shrink-0 inline-flex items-center rounded-full bg-accent-soft px-2 py-0.5 text-[11.5px] font-semibold text-link",
-                                "Current"
+                        } else {
+                            div {
+                                "data-testid": "identity-row-{row.member_id}",
+                                "data-current": "true",
+                                class: "flex items-center gap-3 rounded-xl border border-border bg-surface px-3 py-2.5",
+                                span {
+                                    "aria-hidden": "true",
+                                    class: format!(
+                                        "msg-avatar member-avatar{}",
+                                        if row.hue.is_some() { " msg-avatar-hued" } else { "" },
+                                    ),
+                                    style: avatar::avatar_style(row.hue),
+                                    "{row.initials}"
+                                }
+                                span { class: "min-w-0 flex-1",
+                                    span { class: "block truncate text-[15px] font-semibold text-text", title: "{row.name}", "{row.name}" }
+                                    span { class: "block truncate text-[13px] text-text-muted", "Member ID {row.member_id}" }
+                                }
+                                span {
+                                    class: "flex-shrink-0 inline-flex items-center rounded-full bg-accent-soft px-2 py-0.5 text-[11.5px] font-semibold text-link",
+                                    "Current"
+                                }
+                                {
+                                    let start_name = row.name.clone();
+                                    rsx! {
+                                        button {
+                                            "data-testid": "identity-rename-start",
+                                            r#type: "button",
+                                            class: "flex-shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-lg text-text-muted hover:text-text hover:bg-surface-hover border border-transparent hover:border-border transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-link)]",
+                                            "aria-label": "Rename current identity",
+                                            title: "Rename identity",
+                                            disabled: busy_identity.is_some() || creating_now,
+                                            onclick: move |_| {
+                                                let name = start_name.clone();
+                                                crate::util::defer(move || {
+                                                    rename_text.set(name);
+                                                    rename_error.set(None);
+                                                    error.set(None);
+                                                    notice.set(None);
+                                                    renaming.set(true);
+                                                });
+                                            },
+                                            {line_icon(EDIT_ICON_PATH, 14)}
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -458,7 +595,8 @@ pub(crate) fn SwitchIdentityModal(is_active: Signal<bool>) -> Element {
                                 {
                                     let row_identity = row.identity;
                                     let row_busy = busy_identity == Some(row_identity);
-                                    let disabled = busy_identity.is_some();
+                                    let disabled =
+                                        busy_identity.is_some() || creating_now || renaming_now;
                                     let option_id = row.member_id.clone();
                                     let aria = if row.is_member {
                                         format!("Switch to {}", row.name)
@@ -546,7 +684,7 @@ pub(crate) fn SwitchIdentityModal(is_active: Signal<bool>) -> Element {
                             "data-testid": "identity-switcher-create",
                             r#type: "button",
                             class: "inline-flex items-center gap-1.5 px-3 py-2 bg-accent text-white text-[13px] font-medium rounded-lg transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed",
-                            disabled: busy_identity.is_some() || creating_now,
+                            disabled: busy_identity.is_some() || creating_now || renaming_now,
                             onclick: move |_| start_create_identity(
                                 owner,
                                 creating,
@@ -565,7 +703,7 @@ pub(crate) fn SwitchIdentityModal(is_active: Signal<bool>) -> Element {
                             "data-testid": "identity-switcher-import",
                             r#type: "button",
                             class: "inline-flex items-center gap-1.5 px-3 py-2 bg-surface hover:bg-surface-hover border border-border-hover text-text text-[13px] font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
-                            disabled: busy_identity.is_some() || creating_now,
+                            disabled: busy_identity.is_some() || creating_now || renaming_now,
                             onclick: move |_| {
                                 if busy.try_peek().is_ok_and(|busy| busy.is_some())
                                     || creating.try_peek().is_ok_and(|creating| *creating)
@@ -588,7 +726,7 @@ pub(crate) fn SwitchIdentityModal(is_active: Signal<bool>) -> Element {
                     button {
                         "data-testid": "identity-switcher-close",
                         r#type: "button",
-                        class: "px-4 py-2 rounded-lg text-sm font-semibold text-text-secondary hover:text-text hover:bg-surface transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
+                        class: "ml-auto px-4 py-2 rounded-lg text-sm font-semibold text-text-secondary hover:text-text hover:bg-surface transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
                         disabled: busy_identity.is_some() || creating_now,
                         onclick: move |_| on_close.call(()),
                         "Close"

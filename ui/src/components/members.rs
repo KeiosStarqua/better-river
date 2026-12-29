@@ -4140,6 +4140,131 @@ pub(crate) async fn create_new_identity_in_room(
     }
 }
 
+/// Rename the current identity in `room` to `new_name`. Returns the stored
+/// name, or `None` when it was already the current name. Never touches
+/// another identity's record.
+fn rename_current_identity_in_room_data(
+    room: &mut crate::room_data::RoomData,
+    new_name: &str,
+) -> Result<Option<String>, String> {
+    use river_core::room_state::member_info::{AuthorizedMemberInfo, MemberInfo};
+
+    let new_name = new_name.trim();
+    if new_name.is_empty() {
+        return Err("Enter a name.".into());
+    }
+    if crate::util::display_name::contains_hidden_chars(new_name) {
+        return Err(crate::util::display_name::EMOJI_REJECTION_MESSAGE.into());
+    }
+    if let Some(reason) = river_core::room_state::member_info::nickname_refusal(
+        new_name.len(),
+        &room.room_state.configuration.configuration,
+    ) {
+        return Err(reason);
+    }
+    let signing_key = room
+        .signing_key()
+        .cloned()
+        .ok_or_else(|| "This browser doesn't hold the signing key for this room.".to_string())?;
+    let member_id = MemberId::from(&signing_key.verifying_key());
+    let names =
+        crate::util::name_collision::room_names(&room.room_state, &room.owner_vk, &room.secrets);
+    if let Some(reason) =
+        crate::util::name_collision::nickname_refusal(&names, new_name, Some(member_id))
+    {
+        return Err(reason.to_string());
+    }
+    let canonical = room
+        .room_state
+        .member_info
+        .canonical(member_id)
+        .cloned()
+        .or_else(|| {
+            room.self_member_info
+                .as_ref()
+                .filter(|cached| cached.member_info.member_id == member_id)
+                .cloned()
+        })
+        .ok_or_else(|| "Couldn't find this identity's name record in the room.".to_string())?;
+    if crate::util::display_name::display_nickname(
+        &canonical.member_info.preferred_nickname,
+        &room.secrets,
+    ) == new_name
+    {
+        return Ok(None);
+    }
+    let secret = room.get_secret().map(|(s, v)| (*s, v));
+    let sealed = crate::util::ecies::seal_for_room(
+        room.is_private(),
+        secret.as_ref().map(|(s, v)| (s, *v)),
+        new_name.as_bytes().to_vec(),
+    )
+    .ok_or_else(|| {
+        "This room's secret isn't available on this device yet, so the name can't be changed. \
+         Try again in a moment."
+            .to_string()
+    })?;
+    let cached_version = room
+        .self_member_info
+        .as_ref()
+        .filter(|cached| cached.member_info.member_id == member_id)
+        .map(|cached| cached.member_info.version)
+        .unwrap_or(0);
+    let next_version = canonical.member_info.version.max(cached_version) + 1;
+    let new_info = MemberInfo {
+        member_id,
+        version: next_version,
+        preferred_nickname: sealed,
+        deputies: canonical.member_info.deputies.clone(),
+        kem_public_key: river_core::pq_kem::published_kem_public_key(&signing_key),
+    };
+    let authorized = AuthorizedMemberInfo::new_with_member_key(new_info, &signing_key);
+    let delta = river_core::room_state::ChatRoomStateV1Delta {
+        member_info: Some(vec![authorized.clone()]),
+        members: room.build_rejoin_delta().0,
+        ..Default::default()
+    };
+    let owner = room.owner_vk;
+    room.room_state
+        .apply_delta(
+            &room.room_state.clone(),
+            &ChatRoomParametersV1 { owner },
+            &Some(delta),
+        )
+        .map_err(|e| format!("Couldn't rename this identity: {e}"))?;
+    if room
+        .room_state
+        .member_info
+        .canonical(member_id)
+        .map(|current| current.signature)
+        != Some(authorized.signature)
+    {
+        return Err("This identity can't be renamed in this room right now.".into());
+    }
+    room.record_self_nickname_edit(member_id, authorized, new_name.to_string());
+    room.rebuild_private_actions_state();
+    Ok(Some(new_name.to_string()))
+}
+
+/// Rename the room's current identity. Call in a deferred context (it mutates
+/// ROOMS and marks the room for sync).
+pub(crate) fn rename_current_identity_in_room(
+    owner: VerifyingKey,
+    new_name: &str,
+) -> Result<Option<String>, String> {
+    let result = ROOMS.with_mut(|rooms| {
+        let room = rooms
+            .map
+            .get_mut(&owner)
+            .ok_or_else(|| "That room is no longer in your list.".to_string())?;
+        rename_current_identity_in_room_data(room, new_name)
+    });
+    if matches!(result, Ok(Some(_))) {
+        crate::components::app::mark_needs_sync(owner);
+    }
+    result
+}
+
 #[component]
 pub fn ImportIdentityModal(is_active: Signal<bool>) -> Element {
     let mut token_input = use_signal(String::new);
@@ -4818,6 +4943,85 @@ mod tests {
             .member_info
             .canonical(MemberId::from(&new_vk))
             .is_some());
+    }
+
+    #[test]
+    fn renaming_the_current_identity_updates_its_signed_record_and_refuses_bad_names() {
+        use river_core::room_state::configuration::{AuthorizedConfigurationV1, Configuration};
+        use river_core::room_state::member_info::{AuthorizedMemberInfo, MemberInfo};
+        use river_core::room_state::privacy::{PrivacyMode, SealedBytes};
+
+        let owner_sk = SigningKey::from_bytes(&[81u8; 32]);
+        let owner = owner_sk.verifying_key();
+        let owner_id = MemberId::from(&owner);
+        let mut room = crate::room_data::test_minimal_room_data(owner);
+        room.self_sk = Some(owner_sk.clone());
+        room.self_vk = Some(owner);
+        room.self_nickname = Some("Old Name".into());
+        room.room_state.configuration = AuthorizedConfigurationV1::new(
+            Configuration {
+                owner_member_id: owner_id,
+                ..Default::default()
+            },
+            &owner_sk,
+        );
+        room.room_state
+            .member_info
+            .member_info
+            .push(AuthorizedMemberInfo::new_with_member_key(
+                MemberInfo {
+                    member_id: owner_id,
+                    version: 0,
+                    preferred_nickname: SealedBytes::public(b"Old Name".to_vec()),
+                    deputies: Vec::new(),
+                    kem_public_key: None,
+                },
+                &owner_sk,
+            ));
+
+        assert_eq!(
+            rename_current_identity_in_room_data(&mut room, "  Alice  ").unwrap(),
+            Some("Alice".to_string())
+        );
+        let canonical = room.room_state.member_info.canonical(owner_id).unwrap();
+        assert_eq!(canonical.member_info.version, 1);
+        assert_eq!(
+            display_nickname(&canonical.member_info.preferred_nickname, &room.secrets),
+            "Alice"
+        );
+        assert_eq!(room.self_nickname.as_deref(), Some("Alice"));
+        assert_eq!(
+            room.self_member_info.as_ref().unwrap().member_info.version,
+            1
+        );
+
+        // Saving the same name again is a no-op, not a new version.
+        assert_eq!(
+            rename_current_identity_in_room_data(&mut room, "Alice").unwrap(),
+            None
+        );
+        assert_eq!(
+            room.room_state
+                .member_info
+                .canonical(owner_id)
+                .unwrap()
+                .member_info
+                .version,
+            1
+        );
+
+        assert!(rename_current_identity_in_room_data(&mut room, "   ").is_err());
+        assert!(rename_current_identity_in_room_data(&mut room, "Bad \u{1f6e1}").is_err());
+        assert_eq!(room.self_nickname.as_deref(), Some("Alice"));
+
+        let mut private = room.clone();
+        let mut config = private.room_state.configuration.configuration.clone();
+        config.privacy_mode = PrivacyMode::Private;
+        config.configuration_version += 1;
+        private.room_state.configuration = AuthorizedConfigurationV1::new(config, &owner_sk);
+        assert!(private.secrets.is_empty());
+        assert!(rename_current_identity_in_room_data(&mut private, "Bob").is_err());
+        assert_eq!(private.self_nickname.as_deref(), Some("Alice"));
     }
 
     /// freenet/river#1219: what the identity-import dialog shows for each

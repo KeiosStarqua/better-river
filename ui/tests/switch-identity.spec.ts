@@ -99,6 +99,40 @@ test.describe("Switch identity", () => {
     expect(await current.getAttribute("data-testid")).not.toBe(beforeTestId);
     await expect(current).toContainText("Current");
     await expect(rows.nth(1)).toContainText("Switch");
+
+    // Rename the new identity from the dialog; the current name updates at once.
+    await dialog(page).getByTestId("identity-rename-start").click();
+    const renameInput = dialog(page).getByTestId("identity-rename-input");
+    await expect(renameInput).toBeFocused();
+    await renameInput.fill("Second Me");
+    await renameInput.press("Enter");
+    await expect(current).toContainText("Second Me");
+    await expect(dialog(page).getByTestId("identity-switcher-notice")).toContainText(
+      "Renamed to Second Me."
+    );
+    expect(panics).toEqual([]);
+  });
+
+  test("refuses an identity name another member uses and keeps editing open", async ({ page }) => {
+    const panics = panicsOf(page);
+    await openRoomWithComposer(page);
+    await callRiverTest(page, "seedAlternateIdentity", "Earlier Me");
+    await page.getByTestId("switch-identity-button").click();
+
+    const current = dialog(page).locator('[data-testid^="identity-row-"][data-current="true"]');
+    await expect(current).not.toContainText("Earlier Me");
+    await dialog(page).getByTestId("identity-rename-start").click();
+    const renameInput = dialog(page).getByTestId("identity-rename-input");
+    await renameInput.fill("Earlier Me");
+    await renameInput.press("Enter");
+
+    await expect(dialog(page).getByTestId("identity-rename-error")).toContainText(
+      "already uses this name"
+    );
+    await expect(renameInput).toBeVisible();
+    await renameInput.press("Escape");
+    await expect(dialog(page).getByTestId("identity-rename-input")).toHaveCount(0);
+    await expect(dialog(page)).toBeVisible();
     expect(panics).toEqual([]);
   });
 });
