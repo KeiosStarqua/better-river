@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { ArrowLeftIcon, HashIcon } from '@phosphor-icons/react'
+import { ConversationLoading } from '#/components/conversation/conversation-loading'
 import { MessageInput } from '#/components/conversation/message-input'
 import { MessageList } from '#/components/conversation/message-list'
 import { RoomHeader } from '#/components/conversation/room-header'
@@ -56,6 +57,7 @@ function RoomPage() {
     drafts,
     identity,
     rooms,
+    loaded,
     messagesByRoom,
     membersByRoom,
   } = store
@@ -72,7 +74,10 @@ function RoomPage() {
   }, [roomId, latestMessageId, markRoomRead])
 
   const room = rooms.find((item) => item.id === roomId)
-  if (!room) return <RoomNotFound />
+  if (!room) {
+    if (!loaded) return <ConversationLoading variant="room" label="Loading room…" />
+    return <RoomNotFound />
+  }
 
   const messages = messagesByRoom[roomId] ?? []
   const members = membersByRoom[roomId] ?? collectMembers(membersByRoom)

@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { ArrowLeftIcon, ChatsCircleIcon, LockIcon } from '@phosphor-icons/react'
+import { ConversationLoading } from '#/components/conversation/conversation-loading'
 import { DmComposer } from '#/components/conversation/dm-composer'
 import { DmHeader } from '#/components/conversation/dm-header'
 import { DmMessageList } from '#/components/conversation/dm-message-list'
@@ -76,7 +77,7 @@ function DmNotFound({ backRoomId }: { backRoomId: string | null }) {
 function DmPage() {
   const { memberId } = Route.useParams()
   const store = useAppStore()
-  const { selectDm, markDmRead, membersByRoom, identity, dmThreads, activeRoomId } = store
+  const { selectDm, markDmRead, membersByRoom, identity, dmThreads, activeRoomId, loaded } = store
 
   useEffect(() => {
     selectDm(memberId)
@@ -107,7 +108,12 @@ function DmPage() {
     markDmRead(threadRoomId, memberId)
   }, [threadRoomId, memberId, messageCount, markDmRead])
 
-  if (!member) return <DmNotFound backRoomId={backRoomId} />
+  if (!member) {
+    if (!loaded) {
+      return <ConversationLoading variant="dm" label="Loading conversation…" />
+    }
+    return <DmNotFound backRoomId={backRoomId} />
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
