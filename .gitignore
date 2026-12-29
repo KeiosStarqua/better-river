@@ -41,6 +41,10 @@ test-contract/
 # Playwright MCP artifacts
 .playwright-mcp/
 
+# Machine-local Playwright config and UI review screenshots
+ui/tests/playwright.local.config.ts
+.impeccable/
+
 # Node modules (Playwright tests, Tailwind build)
 node_modules
 
