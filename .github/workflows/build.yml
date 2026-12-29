@@ -94,7 +94,7 @@ jobs:
 
     - name: Cache Dioxus CLI
       id: cache-dioxus-cli
-      uses: actions/cache@v3
+      uses: actions/cache@v6
       with:
         path: ~/.cargo/bin/dx
         # Keyed on the locked dioxus version, so a bump installs the matching
@@ -504,7 +504,7 @@ jobs:
 
     - name: Cache Dioxus CLI
       id: cache-dioxus-cli
-      uses: actions/cache@v3
+      uses: actions/cache@v6
       with:
         path: ~/.cargo/bin/dx
         # Keyed on the locked dioxus version, so a bump installs the matching
