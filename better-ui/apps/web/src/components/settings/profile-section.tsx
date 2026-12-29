@@ -19,7 +19,7 @@ export function ProfileSection() {
     setError(null)
   }, [store.identity.id, store.identity.displayName])
 
-  const handleSubmit = (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
     const value = displayName.trim()
     if (!value) {
@@ -27,7 +27,11 @@ export function ProfileSection() {
       return
     }
     setError(null)
-    store.renameIdentity(value)
+    const err = await store.renameIdentity(value)
+    if (err) {
+      setError(err)
+      return
+    }
     setDisplayName(value)
     toast.success('Display name updated')
   }
@@ -63,7 +67,7 @@ export function ProfileSection() {
         </Badge>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-2">
+      <form onSubmit={(event) => void handleSubmit(event)} className="space-y-2">
         <Label
           htmlFor="settings-display-name"
           className="text-xs font-medium text-text-muted"

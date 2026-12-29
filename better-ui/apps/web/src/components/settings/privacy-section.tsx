@@ -37,18 +37,14 @@ export function PrivacySection() {
   const store = useAppStore()
 
   const handleExport = async () => {
-    const token = JSON.stringify(
-      {
-        displayName: store.identity.displayName,
-        shortHandle: store.identity.shortHandle,
-        avatarHue: store.identity.avatarHue,
-      },
-      null,
-      2,
-    )
-    const ok = await copyToClipboard(token)
-    if (ok) toast.success('Identity copied to clipboard')
-    else toast.error('Could not copy identity')
+    try {
+      const token = await store.exportIdentity()
+      const ok = await copyToClipboard(token)
+      if (ok) toast.success('Identity token copied to clipboard')
+      else toast.error('Could not copy identity token')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not export identity')
+    }
   }
 
   return (
@@ -96,7 +92,7 @@ export function PrivacySection() {
           variant="outline"
           className="gap-1.5"
           data-testid="settings-export-identity"
-          onClick={handleExport}
+          onClick={() => void handleExport()}
         >
           <CopyIcon className="size-4" aria-hidden="true" />
           Export identity

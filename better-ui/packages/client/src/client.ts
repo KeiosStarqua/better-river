@@ -114,6 +114,17 @@ export const bridgeApi = {
     (await openBridge()).send_dm(roomId, memberId, body),
   joinPublicRoom: async (ownerId: string, nickname: string, firstMessage: string) =>
     (await openBridge()).join_public_room(ownerId, nickname, firstMessage),
+  refreshIdentities: async () => (await openBridge()).refresh_identities(),
+  switchIdentity: async (roomId: string, identityId: string) =>
+    (await openBridge()).switch_identity(roomId, identityId),
+  createIdentity: async (roomId: string, nickname: string) =>
+    (await openBridge()).create_identity(roomId, nickname),
+  renameIdentity: async (roomId: string, nickname: string) =>
+    (await openBridge()).rename_identity(roomId, nickname),
+  exportIdentity: async (roomId: string) =>
+    (await openBridge()).export_identity(roomId),
+  importIdentity: async (token: string) =>
+    (await openBridge()).import_identity(token),
 }
 
 export async function openDiscover(): Promise<void> {

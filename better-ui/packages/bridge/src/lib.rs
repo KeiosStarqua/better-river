@@ -5,9 +5,10 @@
 //! to the TypeScript store; room blobs are persisted in the same chat-delegate
 //! keys/format the Dioxus client uses so both clients on one origin share rooms.
 
+mod nickname;
 mod private;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -42,6 +43,8 @@ use river_core::room_state::direct_messages::{
     PurgeToken, MAX_DM_MESSAGES_PER_PAIR,
 };
 use river_core::room_state::dm_body::{decode_body, encode_body, DirectMessageBody};
+use river_core::own_purges::OwnPurges;
+use river_core::room_state::identity::IdentityExport;
 use river_core::room_state::member::{AuthorizedMember, Member, MemberId, MembersDelta};
 use river_core::room_state::member_info::{AuthorizedMemberInfo, MemberInfo};
 use river_core::room_state::message::{AuthorizedMessageV1, MessageId, MessageV1, RoomMessageBody};
@@ -66,6 +69,32 @@ const CHAT_DELEGATE_WASM: &[u8] =
 
 const ROOMS_META_KEY: &[u8] = b"rooms_meta";
 const ROOM_KEY_PREFIX: &str = "room:";
+/// Same delegate keys as the Dioxus client so identities kept by either app
+/// can be switched back in the other (`archived_recovery.rs`).
+const KEPT_IDENTITY_PREFIX: &[u8] = b"river_kept_identity:";
+const KEPT_DMS_PREFIX: &[u8] = b"river_kept_dms:";
+
+fn deserialize_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+/// Mirrors the Dioxus `RoomData::rekey_merge` field so room and kept-identity
+/// blobs remain interchangeable between the two clients.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+struct RekeyMerge {
+    #[serde(default)]
+    owed: Vec<ContractKey>,
+    #[serde(default)]
+    previous_queued: Option<ContractKey>,
+    #[serde(default)]
+    first_owed_at: Option<u64>,
+    #[serde(default)]
+    unfinished_loads: u32,
+}
 
 fn now_millis() -> f64 {
     js_sys::Date::now()
@@ -212,10 +241,10 @@ struct RoomRecord {
     self_nickname: Option<String>,
     #[serde(default)]
     previous_contract_key: Option<ContractKey>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    rekey_merge: Option<ciborium::Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    own_purges: Option<ciborium::Value>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    rekey_merge: RekeyMerge,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    own_purges: OwnPurges,
     #[serde(default)]
     invitation_secrets: BTreeMap<u32, [u8; 32]>,
 }
@@ -316,6 +345,8 @@ struct State {
     loaded: bool,
     change_cb: Option<js_sys::Function>,
     outbound_dms: OutboundDmStore,
+    /// Identities set aside by Switch identity (kept copy per room + identity).
+    kept_identities: Vec<RoomRecord>,
     discover: DiscoverIndex,
     join: Option<JoinState>,
 }
@@ -330,6 +361,7 @@ impl Default for State {
             loaded: false,
             change_cb: None,
             outbound_dms: OutboundDmStore::default(),
+            kept_identities: Vec::new(),
             discover: DiscoverIndex::Loading,
             join: None,
         }
@@ -346,6 +378,7 @@ thread_local! {
     static PENDING_PUT: RefCell<HashMap<Vec<u8>, Vec<oneshot::Sender<()>>>> = RefCell::new(HashMap::new());
     static PENDING_UPDATE: RefCell<HashMap<Vec<u8>, Vec<oneshot::Sender<()>>>> = RefCell::new(HashMap::new());
     static REGISTER_ACK: RefCell<Option<oneshot::Sender<()>>> = RefCell::new(None);
+    static SWITCHING: Cell<bool> = Cell::new(false);
 }
 
 fn set_status(status: Status, error: Option<String>) {
@@ -510,6 +543,13 @@ where
 }
 
 async fn save_room_to_delegate(owner: &VerifyingKey) -> Result<(), String> {
+    save_room_to_delegate_with(owner, false).await
+}
+
+async fn save_room_to_delegate_with(
+    owner: &VerifyingKey,
+    force_identity_change: bool,
+) -> Result<(), String> {
     let record = STATE.with(|s| s.borrow().rooms.get(&owner.to_bytes()).cloned());
     let Some(record) = record else {
         return Ok(());
@@ -521,16 +561,18 @@ async fn save_room_to_delegate(owner: &VerifyingKey) -> Result<(), String> {
             Some(bytes) if bytes == blob.as_slice() => Ok(None),
             Some(bytes) => match stored_rooms::decode_room_slot(bytes) {
                 Ok(stored_rooms::StoredRoomSlot::Present(stored)) => {
-                    // Preserve a newer identity written by another tab: do not
-                    // replace a present slot carrying a different self key.
-                    let mine = STATE.with(|s| {
-                        s.borrow()
-                            .rooms
-                            .get(&owner.to_bytes())
-                            .and_then(|r| r.self_vk())
-                    });
-                    if mine.is_some() && stored.self_verifying_key() != mine {
-                        return Err("room already stored under another identity".to_string());
+                    // Preserve a newer identity written by another tab unless
+                    // this operation is an explicit identity switch/import.
+                    if !force_identity_change {
+                        let mine = STATE.with(|s| {
+                            s.borrow()
+                                .rooms
+                                .get(&owner.to_bytes())
+                                .and_then(|r| r.self_vk())
+                        });
+                        if mine.is_some() && stored.self_verifying_key() != mine {
+                            return Err("room already stored under another identity".to_string());
+                        }
                     }
                     Ok(Some(blob.clone()))
                 }
@@ -540,6 +582,15 @@ async fn save_room_to_delegate(owner: &VerifyingKey) -> Result<(), String> {
         }
     })
     .await
+}
+
+async fn delegate_get(key: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    let (value, _) = delegate_get_versioned(key).await?;
+    Ok(value)
+}
+
+async fn delegate_put(key: &[u8], value: Vec<u8>) -> Result<(), String> {
+    delegate_update(key, 8, |_| Ok(Some(value.clone()))).await
 }
 
 async fn save_current_room_to_meta(owner: &VerifyingKey) {
@@ -1070,9 +1121,10 @@ async fn load_rooms() {
     };
 
     load_outbound_dms().await;
+    load_kept_identities(&keys).await;
 
     let mut owners: Vec<VerifyingKey> = Vec::new();
-    for key in keys {
+    for key in &keys {
         if let Some(owner) = stored_rooms::parse_room_storage_key(key.as_bytes()) {
             owners.push(owner);
         }
@@ -1134,8 +1186,8 @@ async fn load_rooms() {
                         self_member_info: stored.self_member_info,
                         self_nickname: stored.self_nickname,
                         previous_contract_key: None,
-                        rekey_merge: None,
-                        own_purges: None,
+                        rekey_merge: Default::default(),
+                        own_purges: Default::default(),
                         invitation_secrets: stored.invitation_secrets,
                     };
                     STATE.with(|s| {
@@ -1170,6 +1222,28 @@ async fn load_outbound_dms() {
             "bridge: outbound DM store decode failed: {e}"
         ))),
     }
+}
+
+async fn load_kept_identities(keys: &[ChatDelegateKey]) {
+    let mut kept = Vec::new();
+    for key in keys {
+        if !key.as_bytes().starts_with(KEPT_IDENTITY_PREFIX) {
+            continue;
+        }
+        let Ok((Some(bytes), _)) = delegate_get_versioned(key.as_bytes()).await else {
+            continue;
+        };
+        match from_cbor::<RoomSlotWire>(&bytes) {
+            Ok(RoomSlotWire::Present(record)) => kept.push(*record),
+            Ok(RoomSlotWire::Tombstone) => {}
+            Err(e) => web_sys::console::warn_1(&JsValue::from_str(&format!(
+                "bridge: kept identity decode failed: {e}"
+            ))),
+        }
+    }
+    STATE.with(|s| {
+        s.borrow_mut().kept_identities = kept;
+    });
 }
 
 async fn send_get_subscribe(contract_key: &ContractKey, subscribe: bool) -> Result<(), String> {
@@ -1480,8 +1554,8 @@ async fn create_room_inner(input_json: String) -> Result<String, String> {
         self_member_info: None,
         self_nickname: None,
         previous_contract_key: None,
-        rekey_merge: None,
-        own_purges: None,
+        rekey_merge: Default::default(),
+        own_purges: Default::default(),
         invitation_secrets: room_secret
             .map(|s| BTreeMap::from([(0u32, s)]))
             .unwrap_or_default(),
@@ -1537,6 +1611,7 @@ fn append_message(
     let id = auth.id();
     let delta = ChatRoomStateV1Delta {
         recent_messages: Some(vec![auth]),
+        members: rejoin_members_delta(room),
         ..Default::default()
     };
     let params = room.room_params();
@@ -2184,8 +2259,8 @@ async fn join_public_room_inner(
         self_member_info: Some(info),
         self_nickname: Some(nickname),
         previous_contract_key: None,
-        rekey_merge: None,
-        own_purges: None,
+        rekey_merge: Default::default(),
+        own_purges: Default::default(),
         invitation_secrets: BTreeMap::new(),
     };
     STATE.with(|s| {
@@ -2714,8 +2789,8 @@ async fn accept_invitation_inner(code: String, nickname: String) -> Result<Strin
         self_member_info: None,
         self_nickname: Some(nickname.clone()),
         previous_contract_key: None,
-        rekey_merge: None,
-        own_purges: None,
+        rekey_merge: Default::default(),
+        own_purges: Default::default(),
         invitation_secrets: invitation
             .room_secrets
             .iter()
@@ -2754,6 +2829,966 @@ async fn leave_room_inner(room_id: String) -> Result<(), String> {
     let tombstone = to_cbor(&RoomSlotWire::Tombstone);
     delegate_update(&key, 8, |_| Ok(Some(tombstone.clone()))).await?;
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Identities (room-scoped switch / create / rename / import / export)
+// ---------------------------------------------------------------------------
+
+fn kept_key(prefix: &[u8], owner: &VerifyingKey, identity: &VerifyingKey) -> Vec<u8> {
+    let mut key = prefix.to_vec();
+    key.extend_from_slice(bs58::encode(owner.to_bytes()).into_string().as_bytes());
+    key.push(b':');
+    key.extend_from_slice(bs58::encode(identity.to_bytes()).into_string().as_bytes());
+    key
+}
+
+fn kept_identity_key(owner: &VerifyingKey, identity: &VerifyingKey) -> Vec<u8> {
+    kept_key(KEPT_IDENTITY_PREFIX, owner, identity)
+}
+
+fn kept_dms_key(owner: &VerifyingKey, identity: &VerifyingKey) -> Vec<u8> {
+    kept_key(KEPT_DMS_PREFIX, owner, identity)
+}
+
+fn short_member_label(vk: &VerifyingKey) -> String {
+    let id = member_id_string(&MemberId::from(vk));
+    format!("Member {}", id.chars().take(8).collect::<String>())
+}
+
+fn identity_in_room(room: &RoomRecord, vk: &VerifyingKey) -> bool {
+    *vk == room.owner_vk
+        || room
+            .room_state
+            .members
+            .members
+            .iter()
+            .any(|m| m.member.member_vk == *vk)
+        || room
+            .room_state
+            .provisional
+            .entries
+            .iter()
+            .any(|e| e.provisional.member_vk == *vk)
+}
+
+fn own_name(room: &RoomRecord) -> Option<String> {
+    if let Some(name) = room.self_nickname.as_ref() {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    let vk = room.self_vk()?;
+    let id = MemberId::from(&vk);
+    let info = room
+        .self_member_info
+        .as_ref()
+        .or_else(|| room.room_state.member_info.canonical(id))?;
+    let sealed = &info.member_info.preferred_nickname;
+    let secrets = room.secrets();
+    if let SealedBytes::Private { secret_version, .. } = sealed {
+        if !secrets.contains_key(secret_version) {
+            return None;
+        }
+    }
+    let bytes = river_core::ecies::unseal_bytes_with_secrets(sealed, &secrets).ok()?;
+    let name = String::from_utf8_lossy(&bytes).trim().to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+fn membership_record(
+    room: &RoomRecord,
+    self_sk: &SigningKey,
+) -> Option<(AuthorizedMember, Vec<AuthorizedMember>)> {
+    let owner_key = room.owner_vk;
+    let verifying_key = self_sk.verifying_key();
+    if let Some(am) = &room.self_authorized_member {
+        return Some((am.clone(), room.invite_chain.clone()));
+    }
+    if verifying_key == owner_key {
+        let owner_id = MemberId::from(&owner_key);
+        let member = Member {
+            owner_member_id: owner_id,
+            invited_by: owner_id,
+            member_vk: owner_key,
+        };
+        return Some((AuthorizedMember::new(member, self_sk), vec![]));
+    }
+    let listed = room
+        .room_state
+        .members
+        .members
+        .iter()
+        .find(|m| m.member.member_vk == verifying_key)?
+        .clone();
+    let params = ChatRoomParametersV1 { owner: owner_key };
+    let chain = room
+        .room_state
+        .members
+        .get_invite_chain(&listed, &params)
+        .ok()?;
+    Some((listed, chain))
+}
+
+/// The identity-specific half of a room, with shared room state compacted
+/// away — same shape the Dioxus client stores under `river_kept_identity:`.
+fn identity_copy(room: &RoomRecord) -> RoomRecord {
+    let mut copy = room.clone();
+    copy.room_state = ChatRoomStateV1::default();
+    if copy.self_authorized_member.is_none() {
+        if let Some(sk) = room.self_sk.as_ref() {
+            if let Some((member, chain)) = membership_record(room, sk) {
+                copy.self_authorized_member = Some(member);
+                copy.invite_chain = chain;
+            }
+        }
+    }
+    if copy.self_member_info.is_none() {
+        if let Some(vk) = room.self_vk() {
+            copy.self_member_info = room
+                .room_state
+                .member_info
+                .canonical(MemberId::from(&vk))
+                .cloned();
+        }
+    }
+    copy
+}
+
+fn adopt_identity_copy(existing: &mut RoomRecord, old: &RoomRecord) -> bool {
+    let Some(self_sk) = old.self_sk.clone() else {
+        return false;
+    };
+    existing.self_vk = Some(self_sk.verifying_key());
+    existing.self_sk = Some(self_sk);
+    existing.self_authorized_member = old.self_authorized_member.clone();
+    existing.invite_chain = old.invite_chain.clone();
+    existing.self_member_info = old.self_member_info.clone();
+    existing.self_nickname = old.self_nickname.clone();
+    existing.own_purges = old.own_purges.clone();
+    existing.invitation_secrets = old.invitation_secrets.clone();
+    existing.rebuild_private_actions();
+    true
+}
+
+fn rejoin_members_delta(room: &RoomRecord) -> Option<MembersDelta> {
+    let sk = room.self_sk.as_ref()?;
+    let vk = sk.verifying_key();
+    if vk == room.owner_vk
+        || room
+            .room_state
+            .members
+            .members
+            .iter()
+            .any(|m| m.member.member_vk == vk)
+    {
+        return None;
+    }
+    let authorized_member = room.self_authorized_member.clone()?;
+    let mut present: HashSet<MemberId> = room
+        .room_state
+        .members
+        .members
+        .iter()
+        .map(|m| m.member.id())
+        .collect();
+    let mut added = vec![authorized_member];
+    for chain_member in &room.invite_chain {
+        if present.insert(chain_member.member.id()) {
+            added.push(chain_member.clone());
+        }
+    }
+    Some(MembersDelta::new(added))
+}
+
+fn self_is_banned(room: &RoomRecord, vk: &VerifyingKey) -> bool {
+    let mut state = room.room_state.clone();
+    let self_id = MemberId::from(vk);
+    if !state.members.members.iter().any(|m| m.member.id() == self_id) {
+        if let Some(self_member) = &room.self_authorized_member {
+            state.members.members.push(self_member.clone());
+        }
+        let mut present: HashSet<MemberId> = state
+            .members
+            .members
+            .iter()
+            .map(|m| m.member.id())
+            .collect();
+        for chain_member in &room.invite_chain {
+            if present.insert(chain_member.member.id()) {
+                state.members.members.push(chain_member.clone());
+            }
+        }
+    }
+    let params = room.room_params();
+    state
+        .members
+        .banned_member_ids(
+            &state.ban_evidence,
+            &state.bans,
+            &state.member_info,
+            &params,
+        )
+        .contains(&self_id)
+}
+
+fn has_hidden_or_emoji(s: &str) -> bool {
+    s.chars().any(|c| {
+        let u = c as u32;
+        c.is_control()
+            || matches!(u,
+                0x00AD | 0x061C | 0x180E
+                | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x206F
+                | 0xFEFF | 0xFFF9..=0xFFFB
+                | 0x1F000..=0x1FAFF | 0x2600..=0x27BF
+                | 0xE000..=0xF8FF)
+    })
+}
+
+fn nickname_taken(room: &RoomRecord, self_vk: &VerifyingKey, candidate: &str) -> bool {
+    let secrets = room.secrets();
+    let wanted = candidate.trim().to_lowercase();
+    let owner_id = room.room_state.configuration.configuration.owner_member_id;
+    let self_id = MemberId::from(self_vk);
+    let mut ids = vec![owner_id];
+    ids.extend(room.room_state.members.members.iter().map(|m| m.member.id()));
+    ids.sort();
+    ids.dedup();
+    for id in ids {
+        if id == self_id {
+            continue;
+        }
+        let Some(info) = room.room_state.member_info.canonical(id) else {
+            continue;
+        };
+        let sealed = &info.member_info.preferred_nickname;
+        let name = match river_core::ecies::unseal_bytes_with_secrets(sealed, &secrets) {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).to_string(),
+            Err(_) => sealed.to_string_lossy(),
+        };
+        if name.trim().to_lowercase() == wanted {
+            return true;
+        }
+    }
+    false
+}
+
+fn room_outbound_store(store: &OutboundDmStore, owner: &VerifyingKey) -> OutboundDmStore {
+    let bytes = owner.to_bytes();
+    OutboundDmStore {
+        entries: store
+            .entries
+            .iter()
+            .filter(|e| e.room_owner_vk == bytes)
+            .cloned()
+            .collect(),
+        hidden_threads: store
+            .hidden_threads
+            .iter()
+            .filter(|h| h.room_owner_vk == bytes)
+            .cloned()
+            .collect(),
+    }
+}
+
+fn merge_kept_dms(mut live: OutboundDmStore, kept: OutboundDmStore) -> OutboundDmStore {
+    let id = |e: &OutboundDmEntry| (e.room_owner_vk, e.recipient, e.purge_token);
+    for entry in kept.entries {
+        if !live.entries.iter().any(|e| id(e) == id(&entry)) {
+            live.entries.push(entry);
+        }
+    }
+    for hidden in kept.hidden_threads {
+        if !live
+            .hidden_threads
+            .iter()
+            .any(|h| h.room_owner_vk == hidden.room_owner_vk && h.peer == hidden.peer)
+        {
+            live.hidden_threads.push(hidden);
+        }
+    }
+    live
+}
+
+async fn kept_dms_for(
+    owner: &VerifyingKey,
+    identity: &VerifyingKey,
+) -> Result<OutboundDmStore, String> {
+    match delegate_get(&kept_dms_key(owner, identity)).await? {
+        Some(bytes) => from_cbor(&bytes),
+        None => Ok(OutboundDmStore::default()),
+    }
+}
+
+async fn store_kept_identity(
+    owner: &VerifyingKey,
+    current: &RoomRecord,
+) -> Result<RoomRecord, String> {
+    let identity = current
+        .self_vk()
+        .ok_or("Better River can't tell which identity you use in that room.")?;
+    let sent = STATE.with(|s| room_outbound_store(&s.borrow().outbound_dms, owner));
+    let still_kept = kept_dms_for(owner, &identity).await?;
+    let to_keep = merge_kept_dms(sent, still_kept);
+    delegate_put(&kept_dms_key(owner, &identity), to_cbor(&to_keep)).await?;
+    let copy = identity_copy(current);
+    let slot = to_cbor(&RoomSlotWire::Present(Box::new(copy.clone())));
+    delegate_put(&kept_identity_key(owner, &identity), slot).await?;
+    Ok(copy)
+}
+
+fn remember_kept_identity(owner: &VerifyingKey, copy: RoomRecord) {
+    let Some(identity) = copy.self_vk() else {
+        return;
+    };
+    STATE.with(|s| {
+        let mut state = s.borrow_mut();
+        state
+            .kept_identities
+            .retain(|r| !(r.owner_vk == *owner && r.self_vk() == Some(identity)));
+        state.kept_identities.push(copy);
+    });
+}
+
+async fn replace_live_dms_for_room(
+    owner: &VerifyingKey,
+    replacement: OutboundDmStore,
+) -> Result<(), String> {
+    let owner_bytes = owner.to_bytes();
+    delegate_update(OUTBOUND_DMS_STORAGE_KEY, 8, |current| {
+        let mut store = current
+            .and_then(|bytes| from_cbor::<OutboundDmStore>(bytes).ok())
+            .unwrap_or_default();
+        store.entries.retain(|e| e.room_owner_vk != owner_bytes);
+        store.hidden_threads.retain(|h| h.room_owner_vk != owner_bytes);
+        store.entries.extend(replacement.entries.iter().cloned());
+        store
+            .hidden_threads
+            .extend(replacement.hidden_threads.iter().cloned());
+        Ok(Some(to_cbor(&store)))
+    })
+    .await?;
+    STATE.with(|s| {
+        let mut state = s.borrow_mut();
+        state
+            .outbound_dms
+            .entries
+            .retain(|e| e.room_owner_vk != owner_bytes);
+        state
+            .outbound_dms
+            .hidden_threads
+            .retain(|h| h.room_owner_vk != owner_bytes);
+        state
+            .outbound_dms
+            .entries
+            .extend(replacement.entries.iter().cloned());
+        state
+            .outbound_dms
+            .hidden_threads
+            .extend(replacement.hidden_threads.iter().cloned());
+    });
+    Ok(())
+}
+
+fn claim_switch() -> bool {
+    SWITCHING.with(|s| {
+        if s.get() {
+            false
+        } else {
+            s.set(true);
+            true
+        }
+    })
+}
+
+async fn with_switch<T, F>(fut: F) -> Result<T, String>
+where
+    F: std::future::Future<Output = Result<T, String>>,
+{
+    if !claim_switch() {
+        return Err("An identity change is already in progress. Try again when it finishes.".into());
+    }
+    let result = fut.await;
+    SWITCHING.with(|s| s.set(false));
+    result
+}
+
+#[wasm_bindgen]
+pub async fn refresh_identities() -> Result<(), JsValue> {
+    let keys = delegate_list().await.map_err(|e| JsValue::from_str(&e))?;
+    load_kept_identities(&keys).await;
+    notify_change();
+    Ok(())
+}
+
+#[wasm_bindgen]
+pub async fn switch_identity(room_id: String, identity_id: String) -> Result<(), JsValue> {
+    let owner = parse_room_id(&room_id).map_err(|e| JsValue::from_str(&e))?;
+    with_switch(switch_identity_inner(owner, identity_id))
+        .await
+        .map_err(|e| JsValue::from_str(&e))
+}
+
+async fn switch_identity_inner(owner: VerifyingKey, identity_id: String) -> Result<(), String> {
+    let current = STATE
+        .with(|s| s.borrow().rooms.get(&owner.to_bytes()).cloned())
+        .ok_or("That room is no longer in your list.")?;
+    let current_vk = current
+        .self_vk()
+        .ok_or("Better River can't tell which identity you use in that room.")?;
+    let target = STATE.with(|s| {
+        s.borrow()
+            .kept_identities
+            .iter()
+            .find(|r| {
+                r.owner_vk == owner
+                    && r.self_vk()
+                        .map(|vk| member_id_string(&MemberId::from(vk)))
+                        == Some(identity_id.clone())
+            })
+            .cloned()
+    });
+    let target = target.ok_or(
+        "That identity is no longer available. Close and reopen Switch identity to refresh the list.",
+    )?;
+    let target_vk = target
+        .self_vk()
+        .ok_or("The older identity has no private key.")?;
+    if target_vk == current_vk {
+        save_room_to_delegate(&owner).await?;
+        return Ok(());
+    }
+    let to_restore = kept_dms_for(&owner, &target_vk)
+        .await
+        .map_err(|e| format!("Nothing was changed: {e}"))?;
+    let copy = store_kept_identity(&owner, &current)
+        .await
+        .map_err(|e| format!("Nothing was changed: {e}"))?;
+    let adopted = STATE.with(|s| {
+        let mut state = s.borrow_mut();
+        let Some(room) = state.rooms.get_mut(&owner.to_bytes()) else {
+            return false;
+        };
+        if room.self_vk() != Some(current_vk) {
+            return false;
+        }
+        adopt_identity_copy(room, &target)
+    });
+    if !adopted {
+        return Err("Your identity in that room changed meanwhile, so nothing was switched.".into());
+    }
+    remember_kept_identity(&owner, copy);
+    save_room_to_delegate_with(&owner, true)
+        .await
+        .map_err(|e| {
+            format!("You are switched, but Better River could not store that yet ({e}). Keep Better River open.")
+        })?;
+    if let Err(e) = replace_live_dms_for_room(&owner, to_restore).await {
+        web_sys::console::warn_1(&JsValue::from_str(&format!(
+            "better-river bridge: could not restore sent direct messages ({e})"
+        )));
+    }
+    notify_change();
+    Ok(())
+}
+
+#[wasm_bindgen]
+pub async fn create_identity(room_id: String, nickname: String) -> Result<(), JsValue> {
+    let owner = parse_room_id(&room_id).map_err(|e| JsValue::from_str(&e))?;
+    with_switch(create_identity_inner(owner, nickname))
+        .await
+        .map_err(|e| JsValue::from_str(&e))
+}
+
+async fn create_identity_inner(owner: VerifyingKey, nickname: String) -> Result<(), String> {
+    let current = STATE
+        .with(|s| s.borrow().rooms.get(&owner.to_bytes()).cloned())
+        .ok_or("That room is no longer in your list.")?;
+    let inviter = current
+        .self_sk
+        .clone()
+        .ok_or("This browser doesn't hold the signing key for this room.")?;
+    let replaced = inviter.verifying_key();
+    let self_id = MemberId::from(&replaced);
+    let name = nickname.trim().to_string();
+    let generate_name = name.is_empty();
+    if !generate_name && has_hidden_or_emoji(&name) {
+        return Err("Nicknames can't contain emoji".into());
+    }
+    let config = current.room_state.configuration.configuration.clone();
+    if !generate_name {
+        if let Some(reason) = river_core::room_state::member_info::nickname_refusal(name.len(), &config) {
+            return Err(reason);
+        }
+    }
+    if self_is_banned(&current, &replaced) {
+        return Err("Your current identity is banned from this room, so it can't create a new identity.".into());
+    }
+    let is_owner = replaced == owner;
+    let is_listed_member = current
+        .room_state
+        .members
+        .members
+        .iter()
+        .any(|m| m.member.member_vk == replaced);
+    if !is_owner && !is_listed_member {
+        return Err("Your current identity isn't a member of this room, so it can't create a new identity. Switch to a member identity or rejoin the room first.".into());
+    }
+    if current.room_state.members.members.len() >= config.max_members {
+        return Err("This room is full, so a new identity can't be added right now.".into());
+    }
+    if !generate_name && nickname_taken(&current, &replaced, &name) {
+        return Err("Someone in this room already uses this name, or one that looks the same. Choose a different name.".into());
+    }
+
+    let (new_sk, name) = if generate_name {
+        let mut generated = None;
+        for _ in 0..32 {
+            let sk = SigningKey::generate(&mut rand::thread_rng());
+            let vk = sk.verifying_key();
+            let candidate = nickname::generate_default_nickname(&vk);
+            if vk != replaced
+                && river_core::room_state::member_info::nickname_refusal(candidate.len(), &config).is_none()
+                && !nickname_taken(&current, &replaced, &candidate)
+            {
+                generated = Some((sk, candidate));
+                break;
+            }
+        }
+        generated.ok_or("Couldn't generate a free identity name. Try again.")?
+    } else {
+        let sk = SigningKey::generate(&mut rand::thread_rng());
+        if sk.verifying_key() == replaced {
+            return Err("Couldn't create a new identity. Try again.".into());
+        }
+        (sk, name)
+    };
+    let new_vk = new_sk.verifying_key();
+    let new_id = MemberId::from(&new_vk);
+    let member = Member {
+        owner_member_id: owner.into(),
+        invited_by: self_id,
+        member_vk: new_vk,
+    };
+    let authorized_member = AuthorizedMember::new(member, &inviter);
+    let sealed = if config.privacy_mode == PrivacyMode::Private {
+        let version = current.room_state.secrets.current_version;
+        let secret = current.secrets().get(&version).copied().ok_or(
+            "This room's secret isn't available here yet, so a new identity can't be added. Try again in a moment.",
+        )?;
+        river_core::ecies::seal_bytes(name.as_bytes(), &secret, version)
+    } else {
+        SealedBytes::public(name.as_bytes().to_vec())
+    };
+    let member_info = AuthorizedMemberInfo::new_with_member_key(
+        MemberInfo {
+            member_id: new_id,
+            version: 0,
+            preferred_nickname: sealed,
+            deputies: Vec::new(),
+            kem_public_key: river_core::pq_kem::published_kem_public_key(&new_sk),
+        },
+        &new_sk,
+    );
+    let join_event = AuthorizedMessageV1::new(
+        MessageV1 {
+            room_owner: MemberId::from(&owner),
+            author: new_id,
+            content: RoomMessageBody::join_event(),
+            time: private::now_signed(),
+        },
+        &new_sk,
+    );
+    let params = ChatRoomParametersV1 { owner };
+    let mut next_state = current.room_state.clone();
+    let delta = ChatRoomStateV1Delta {
+        members: Some(MembersDelta::new(vec![authorized_member.clone()])),
+        member_info: Some(vec![member_info.clone()]),
+        recent_messages: Some(vec![join_event]),
+        ..Default::default()
+    };
+    next_state
+        .apply_delta(&current.room_state, &params, &Some(delta.clone()))
+        .map_err(|e| format!("Couldn't create a new identity: {e}"))?;
+    if !next_state
+        .members
+        .members
+        .iter()
+        .any(|m| m.member.member_vk == new_vk)
+    {
+        return Err("Your current identity isn't accepted as a member here, so it can't create a new identity. Switch to a member identity or rejoin the room first.".into());
+    }
+    let invite_chain = next_state
+        .members
+        .get_invite_chain(&authorized_member, &params)
+        .unwrap_or_default();
+    let invitation_secrets: BTreeMap<u32, [u8; 32]> = if config.privacy_mode == PrivacyMode::Private {
+        current.secrets().into_iter().collect()
+    } else {
+        Default::default()
+    };
+
+    let copy = store_kept_identity(&owner, &current).await?;
+    let committed = STATE.with(|s| {
+        let mut state = s.borrow_mut();
+        let Some(room) = state.rooms.get_mut(&owner.to_bytes()) else {
+            return false;
+        };
+        if room.self_vk() != Some(replaced) {
+            return false;
+        }
+        room.room_state = next_state;
+        room.self_sk = Some(new_sk);
+        room.self_vk = Some(new_vk);
+        room.self_authorized_member = Some(authorized_member);
+        room.invite_chain = invite_chain;
+        room.self_member_info = Some(member_info);
+        room.self_nickname = Some(name);
+        room.own_purges = Default::default();
+        room.invitation_secrets = invitation_secrets;
+        room.rebuild_private_actions();
+        true
+    });
+    if !committed {
+        return Err("Your identity in that room changed meanwhile, so no new identity was created.".into());
+    }
+    remember_kept_identity(&owner, copy);
+    save_room_to_delegate_with(&owner, true).await?;
+    if let Err(e) = replace_live_dms_for_room(&owner, OutboundDmStore::default()).await {
+        web_sys::console::warn_1(&JsValue::from_str(&format!(
+            "better-river bridge: could not set aside sent direct messages ({e})"
+        )));
+    }
+    spawn_local(async move {
+        if let Err(e) = send_delta(&owner, delta).await {
+            web_sys::console::warn_1(&JsValue::from_str(&format!(
+                "better-river bridge: new identity delta failed: {e}"
+            )));
+        }
+    });
+    notify_change();
+    Ok(())
+}
+
+#[wasm_bindgen]
+pub async fn rename_identity(room_id: String, nickname: String) -> Result<(), JsValue> {
+    let owner = parse_room_id(&room_id).map_err(|e| JsValue::from_str(&e))?;
+    rename_identity_inner(owner, nickname)
+        .await
+        .map_err(|e| JsValue::from_str(&e))
+}
+
+async fn rename_identity_inner(owner: VerifyingKey, nickname: String) -> Result<(), String> {
+    let current = STATE
+        .with(|s| s.borrow().rooms.get(&owner.to_bytes()).cloned())
+        .ok_or("That room is no longer in your list.")?;
+    let new_name = nickname.trim().to_string();
+    if new_name.is_empty() {
+        return Err("Enter a name.".into());
+    }
+    if has_hidden_or_emoji(&new_name) {
+        return Err("Nicknames can't contain emoji".into());
+    }
+    let config = current.room_state.configuration.configuration.clone();
+    if let Some(reason) = river_core::room_state::member_info::nickname_refusal(new_name.len(), &config) {
+        return Err(reason);
+    }
+    let sk = current
+        .self_sk
+        .clone()
+        .ok_or("This browser doesn't hold the signing key for this room.")?;
+    let vk = sk.verifying_key();
+    if self_is_banned(&current, &vk) {
+        return Err("Your current identity is banned from this room, so it can't be renamed.".into());
+    }
+    let is_member = vk == owner
+        || current
+            .room_state
+            .members
+            .members
+            .iter()
+            .any(|m| m.member.member_vk == vk)
+        || current.self_authorized_member.is_some();
+    if !is_member {
+        return Err("Your current identity isn't a member of this room, so it can't be renamed.".into());
+    }
+    let member_id = MemberId::from(&vk);
+    let canonical = current
+        .room_state
+        .member_info
+        .canonical(member_id)
+        .cloned()
+        .or_else(|| {
+            current
+                .self_member_info
+                .as_ref()
+                .filter(|cached| cached.member_info.member_id == member_id)
+                .cloned()
+        })
+        .ok_or("Couldn't find this identity's name record in the room.")?;
+    let secrets = current.secrets();
+    let existing_name = match river_core::ecies::unseal_bytes_with_secrets(
+        &canonical.member_info.preferred_nickname,
+        &secrets,
+    ) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).trim().to_string(),
+        Err(_) => String::new(),
+    };
+    if existing_name == new_name {
+        return Ok(());
+    }
+    if nickname_taken(&current, &vk, &new_name) {
+        return Err("Someone in this room already uses this name, or one that looks the same. Choose a different name.".into());
+    }
+    let sealed = private::seal_field_for_room(&current.room_state, &secrets, new_name.as_bytes())?;
+    let cached_version = current
+        .self_member_info
+        .as_ref()
+        .filter(|cached| cached.member_info.member_id == member_id)
+        .map(|cached| cached.member_info.version)
+        .unwrap_or(0);
+    let next_version = canonical
+        .member_info
+        .version
+        .max(cached_version)
+        .checked_add(1)
+        .ok_or("Member info version overflow.")?;
+    let new_info = MemberInfo {
+        member_id,
+        version: next_version,
+        preferred_nickname: sealed,
+        deputies: canonical.member_info.deputies.clone(),
+        kem_public_key: river_core::pq_kem::published_kem_public_key(&sk),
+    };
+    let authorized = AuthorizedMemberInfo::new_with_member_key(new_info, &sk);
+    let delta = ChatRoomStateV1Delta {
+        member_info: Some(vec![authorized.clone()]),
+        members: rejoin_members_delta(&current),
+        ..Default::default()
+    };
+    let params = ChatRoomParametersV1 { owner };
+    let mut next_state = current.room_state.clone();
+    next_state
+        .apply_delta(&current.room_state, &params, &Some(delta.clone()))
+        .map_err(|e| format!("Couldn't rename this identity: {e}"))?;
+    if next_state
+        .member_info
+        .canonical(member_id)
+        .map(|c| c.signature)
+        != Some(authorized.signature)
+    {
+        return Err("This identity can't be renamed in this room right now.".into());
+    }
+    STATE.with(|s| {
+        let mut state = s.borrow_mut();
+        if let Some(room) = state.rooms.get_mut(&owner.to_bytes()) {
+            if room.self_vk() != Some(vk) {
+                return;
+            }
+            room.room_state = next_state;
+            room.self_member_info = Some(authorized);
+            room.self_nickname = Some(new_name);
+            room.rebuild_private_actions();
+        }
+    });
+    save_room_to_delegate(&owner).await?;
+    spawn_local(async move {
+        if let Err(e) = send_delta(&owner, delta).await {
+            web_sys::console::warn_1(&JsValue::from_str(&format!(
+                "better-river bridge: rename delta failed: {e}"
+            )));
+        }
+    });
+    notify_change();
+    Ok(())
+}
+
+#[wasm_bindgen]
+pub async fn export_identity(room_id: String) -> Result<String, JsValue> {
+    let owner = parse_room_id(&room_id).map_err(|e| JsValue::from_str(&e))?;
+    export_identity_inner(owner)
+        .await
+        .map_err(|e| JsValue::from_str(&e))
+}
+
+async fn export_identity_inner(owner: VerifyingKey) -> Result<String, String> {
+    let room = STATE
+        .with(|s| s.borrow().rooms.get(&owner.to_bytes()).cloned())
+        .ok_or("That room is no longer in your list.")?;
+    let sk = room
+        .self_sk
+        .clone()
+        .ok_or("Cannot export: the signing key for this room is not stored here.")?;
+    let vk = sk.verifying_key();
+    let Some((authorized_member, invite_chain)) = membership_record(&room, &sk) else {
+        let self_id = MemberId::from(&vk);
+        let provisional = room
+            .room_state
+            .provisional
+            .entries
+            .iter()
+            .any(|e| e.provisional.member_vk == vk)
+            || room
+                .room_state
+                .provisional
+                .bans
+                .iter()
+                .any(|b| b.ban.target == self_id);
+        if vk != owner && (provisional || room.self_member_info.is_some()) {
+            return Err("You joined this room without an invitation, so you are a newcomer here. You can back up your identity once a member sponsors you.".into());
+        }
+        return Err("Cannot export: this room does not list you as a member right now.".into());
+    };
+    let secrets = room.secrets();
+    let room_name = river_core::ecies::unseal_bytes_with_secrets(
+        &room.room_state.configuration.configuration.display.name,
+        &secrets,
+    )
+    .ok()
+    .map(|b| String::from_utf8_lossy(&b).to_string());
+    let member_info = room.self_member_info.clone().or_else(|| {
+        room.room_state
+            .member_info
+            .canonical(MemberId::from(&vk))
+            .cloned()
+    });
+    let export = IdentityExport {
+        room_owner: room.owner_vk,
+        signing_key: sk,
+        authorized_member,
+        invite_chain,
+        member_info,
+        room_name,
+        self_nickname: room.self_nickname.clone(),
+        invitation_secrets: room
+            .invitation_secrets
+            .iter()
+            .map(|(v, s)| (*v, *s))
+            .collect(),
+    };
+    Ok(export.to_armored_string())
+}
+
+#[wasm_bindgen]
+pub async fn import_identity(token: String) -> Result<String, JsValue> {
+    with_switch(import_identity_inner(token))
+        .await
+        .map_err(|e| JsValue::from_str(&e))
+}
+
+async fn import_identity_inner(token: String) -> Result<String, String> {
+    let export = IdentityExport::from_armored_string(token.trim())
+        .map_err(|e| format!("Invalid token: {e}"))?;
+    let owner = export.room_owner;
+    let owner_bytes = owner.to_bytes();
+    let new_sk = export.signing_key.clone();
+    let new_vk = new_sk.verifying_key();
+    let existing = STATE.with(|s| s.borrow().rooms.get(&owner_bytes).cloned());
+
+    if let Some(current) = existing {
+        let current_vk = current.self_vk();
+        let kept_copy = if current_vk != Some(new_vk) && current_vk.is_some() {
+            let copy = store_kept_identity(&owner, &current).await.map_err(|e| {
+                format!(
+                    "Import cancelled: your current identity could not be saved first ({e}). Nothing was changed."
+                )
+            })?;
+            Some(copy)
+        } else {
+            None
+        };
+        let to_restore = if current_vk != Some(new_vk) {
+            kept_dms_for(&owner, &new_vk).await.unwrap_or_default()
+        } else {
+            OutboundDmStore::default()
+        };
+        let key_changed = current_vk != Some(new_vk);
+        let mut next = current;
+        next.self_sk = Some(new_sk);
+        next.self_vk = Some(new_vk);
+        if key_changed {
+            next.self_authorized_member = Some(export.authorized_member.clone());
+            next.invite_chain = export.invite_chain.clone();
+            next.self_member_info = export.member_info.clone();
+            next.self_nickname = export.self_nickname.clone();
+            next.invitation_secrets = export
+                .invitation_secrets
+                .iter()
+                .map(|(v, s)| (*v, *s))
+                .collect();
+        } else {
+            if next.self_authorized_member.is_none() {
+                next.self_authorized_member = Some(export.authorized_member.clone());
+                next.invite_chain = export.invite_chain.clone();
+            }
+            if let Some(incoming) = export.member_info.clone() {
+                let replace = match &next.self_member_info {
+                    Some(local) => incoming.member_info.version > local.member_info.version,
+                    None => true,
+                };
+                if replace {
+                    next.self_member_info = Some(incoming);
+                }
+            }
+            if export.self_nickname.is_some() {
+                next.self_nickname = export.self_nickname.clone();
+            }
+            for (version, secret) in &export.invitation_secrets {
+                next.invitation_secrets.entry(*version).or_insert(*secret);
+            }
+        }
+        next.rebuild_private_actions();
+        STATE.with(|s| {
+            s.borrow_mut().rooms.insert(owner_bytes, next);
+        });
+        if let Some(copy) = kept_copy {
+            remember_kept_identity(&owner, copy);
+        }
+        save_room_to_delegate_with(&owner, true).await?;
+        if key_changed {
+            if let Err(e) = replace_live_dms_for_room(&owner, to_restore).await {
+                web_sys::console::warn_1(&JsValue::from_str(&format!(
+                    "better-river bridge: could not restore kept sent direct messages ({e})"
+                )));
+            }
+        }
+        notify_change();
+        return Ok(room_id_of(&owner));
+    }
+
+    let room_state = fetch_contract_state(&owner).await?;
+    let record = RoomRecord {
+        owner_vk: owner,
+        room_state,
+        self_sk: Some(new_sk),
+        self_vk: Some(new_vk),
+        contract_key: contract_key_for(&owner),
+        last_read_message_id: None,
+        self_authorized_member: Some(export.authorized_member.clone()),
+        invite_chain: export.invite_chain.clone(),
+        self_member_info: export.member_info.clone(),
+        self_nickname: export.self_nickname.clone(),
+        previous_contract_key: None,
+        rekey_merge: Default::default(),
+        own_purges: Default::default(),
+        invitation_secrets: export
+            .invitation_secrets
+            .iter()
+            .map(|(v, s)| (*v, *s))
+            .collect(),
+    };
+    let contract_key = record.contract_key;
+    STATE.with(|s| {
+        let mut state = s.borrow_mut();
+        state.rooms.insert(owner_bytes, record);
+        state.current = Some(owner_bytes);
+    });
+    notify_change();
+    save_room_to_delegate_with(&owner, true).await?;
+    save_current_room_to_meta(&owner).await;
+    let _ = send_get_subscribe(&contract_key, true).await;
+    Ok(room_id_of(&owner))
 }
 
 // ---------------------------------------------------------------------------
@@ -2820,6 +3855,65 @@ fn message_preview(
     let flat = preview.replace('\n', " ");
     let short: String = flat.chars().take(80).collect();
     (author, short)
+}
+
+fn identity_json(
+    record: &RoomRecord,
+    vk: VerifyingKey,
+    current: &RoomRecord,
+    is_current: bool,
+) -> Value {
+    let id = member_id_string(&MemberId::from(vk));
+    let name = own_name(record).unwrap_or_else(|| short_member_label(&vk));
+    json!({
+        "id": id,
+        "displayName": name,
+        "shortHandle": id,
+        "avatarHue": hue_from_id(&MemberId::from(vk)),
+        "isOwner": vk == current.owner_vk,
+        "isMember": identity_in_room(current, &vk),
+        "isCurrent": is_current,
+    })
+}
+
+fn identities_json(current: &RoomRecord, self_vk: Option<VerifyingKey>) -> Vec<Value> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    if let Some(vk) = self_vk {
+        seen.insert(vk.to_bytes());
+        out.push(identity_json(current, vk, current, true));
+    }
+    let kept = STATE.with(|s| s.borrow().kept_identities.clone());
+    let mut others = Vec::new();
+    for copy in kept {
+        if copy.owner_vk != current.owner_vk {
+            continue;
+        }
+        let Some(vk) = copy.self_vk() else {
+            continue;
+        };
+        if copy.self_sk.is_none() || !seen.insert(vk.to_bytes()) {
+            continue;
+        }
+        others.push(identity_json(&copy, vk, current, false));
+    }
+    others.sort_by(|a, b| {
+        let a_name = a
+            .get("displayName")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_lowercase();
+        let b_name = b
+            .get("displayName")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_lowercase();
+        a_name
+            .cmp(&b_name)
+            .then_with(|| a.get("id").and_then(Value::as_str).cmp(&b.get("id").and_then(Value::as_str)))
+    });
+    out.extend(others);
+    out
 }
 
 fn build_room_json(record: &RoomRecord) -> Value {
@@ -3034,6 +4128,7 @@ fn build_room_json(record: &RoomRecord) -> Value {
         "selfMemberId": self_id.map(|id| member_id_string(&id)),
         "selfName": self_name,
         "isOwner": self_vk.map(|vk| vk == record.owner_vk).unwrap_or(false),
+        "identities": identities_json(record, self_vk),
     })
 }
 

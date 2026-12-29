@@ -9,6 +9,8 @@ export interface Identity {
   shortHandle: string
   avatarHue: number
   isOwner?: boolean
+  isMember?: boolean
+  isCurrent?: boolean
 }
 
 export interface Member {
@@ -69,6 +71,10 @@ export interface Room {
   pinned?: boolean
   joined: boolean
   topic?: string
+  selfMemberId?: string | null
+  selfName?: string | null
+  isOwner?: boolean
+  identities?: Identity[]
 }
 
 export interface BridgeRoom extends Room {
@@ -78,6 +84,7 @@ export interface BridgeRoom extends Room {
   selfMemberId?: string | null
   selfName?: string | null
   isOwner?: boolean
+  identities?: Identity[]
 }
 
 export interface BridgeDmMessage {
