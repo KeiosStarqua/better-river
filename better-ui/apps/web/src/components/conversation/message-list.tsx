@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowDownIcon, ChatCircleIcon } from '@phosphor-icons/react'
 import { EmptyState } from '@better-river/ui/components/arc/empty-state/empty-state'
 import { dayKey } from '#/lib/format'
@@ -26,6 +26,27 @@ export function MessageList({ roomId, messages, members, onReply }: MessageListP
     roomId,
     messages.length,
     lastFromSelf,
+  )
+  const [highlightedId, setHighlightedId] = useState<string | null>(null)
+  const highlightTimer = useRef<number | null>(null)
+
+  const jumpToMessage = useCallback((messageId: string) => {
+    const target = document.getElementById(messageId)
+    if (!target) return
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    setHighlightedId(messageId)
+    if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current)
+    highlightTimer.current = window.setTimeout(() => {
+      setHighlightedId(null)
+      highlightTimer.current = null
+    }, 1600)
+  }, [])
+
+  useEffect(
+    () => () => {
+      if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current)
+    },
+    [],
   )
 
   const rows: ReactNode[] = []
@@ -65,7 +86,9 @@ export function MessageList({ roomId, messages, members, onReply }: MessageListP
         grouped={grouped}
         isSelf={message.authorId === identity.id}
         members={members}
+        highlighted={highlightedId === message.id}
         onReply={onReply}
+        onJumpToMessage={jumpToMessage}
       />,
     )
     prev = message

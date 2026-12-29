@@ -36,7 +36,9 @@ interface MessageItemProps {
   grouped: boolean
   isSelf: boolean
   members: Member[]
+  highlighted: boolean
   onReply: (target: ReplyTarget) => void
+  onJumpToMessage: (messageId: string) => void
 }
 
 function SystemNotice({ message }: { message: Message }) {
@@ -95,7 +97,9 @@ function ChatMessageItem({
   grouped,
   isSelf,
   members,
+  highlighted,
   onReply,
+  onJumpToMessage,
 }: MessageItemProps) {
   const store = useAppStore()
   const translation = useMessageTranslation(message.body, isSelf)
@@ -133,6 +137,7 @@ function ChatMessageItem({
         'group relative flex gap-3 px-3 transition-colors sm:px-4',
         grouped ? 'py-0.5' : 'pt-2 pb-0.5',
         isSelf ? 'bg-row-self hover:bg-row-self-hover' : 'hover:bg-row-hover',
+        highlighted && 'ring-2 ring-link/70 ring-inset',
       )}
     >
       {grouped ? (
@@ -169,14 +174,28 @@ function ChatMessageItem({
           </div>
         )}
 
-        {message.replyTo && (
-          <div className="mt-1 mb-1 rounded-r-md border-l-2 border-link/70 bg-surface/60 py-1 pr-2 pl-2.5 text-xs">
-            <span className="font-medium text-text-secondary">
-              {message.replyTo.authorName}
-            </span>
-            <p className="truncate text-text-quote">{message.replyTo.preview}</p>
-          </div>
-        )}
+        {message.replyTo &&
+          (message.replyTo.messageId ? (
+            <button
+              type="button"
+              data-testid={`reply-quote-${message.id}`}
+              aria-label={`Jump to message from ${message.replyTo.authorName}`}
+              onClick={() => onJumpToMessage(message.replyTo!.messageId!)}
+              className="mt-1 mb-1 block w-full rounded-r-md border-l-2 border-link/70 bg-surface/60 py-1 pr-2 pl-2.5 text-left text-xs transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              <span className="font-medium text-text-secondary">
+                {message.replyTo.authorName}
+              </span>
+              <p className="truncate text-text-quote">{message.replyTo.preview}</p>
+            </button>
+          ) : (
+            <div className="mt-1 mb-1 rounded-r-md border-l-2 border-link/70 bg-surface/60 py-1 pr-2 pl-2.5 text-xs">
+              <span className="font-medium text-text-secondary">
+                {message.replyTo.authorName}
+              </span>
+              <p className="truncate text-text-quote">{message.replyTo.preview}</p>
+            </div>
+          ))}
 
         <Markdown
           text={displayText}

@@ -47,6 +47,7 @@ export interface Message {
   kind: MessageKind
   reactions: ReactionSummary[]
   replyTo?: {
+    messageId?: string
     authorName: string
     preview: string
   }
