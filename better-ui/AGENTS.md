@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Turborepo + pnpm workspace for the TanStack Start (React + Vite + Tailwind v4) rewrite of Better River's UI. Currently a complete interactive frontend over a local mock store (no Freenet WASM/delegate integration yet). Independent of the Dioxus `ui/` client.
+Turborepo + pnpm workspace for the TanStack Start (React + Vite + Tailwind v4) rewrite of Better River's UI. Currently a complete interactive frontend over a local mock store (no Freenet WASM/delegate integration yet). The Dioxus `ui/` client is frozen: never edit `ui/` source; all UI work happens here.
 
 ## Ownership
 

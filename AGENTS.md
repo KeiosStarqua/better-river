@@ -76,6 +76,10 @@ Default section order:
 
 ## User Preferences
 
+### UI code only in better-ui (Keios, 2026-12-29)
+
+- Do not edit `./ui/` source anymore (frozen legacy Dioxus client; existing working-tree edits there are not ours). All new UI work goes in `better-ui/` (`apps/web` + `packages/ui`); see `better-ui/AGENTS.md`.
+
 ### Better River deploy (Keios, 2026-12-29)
 
 - Better River is River's UI renamed and published as its own static Freenet website. **Same backend as River**: `ui/public/contracts/room_contract.wasm` and `chat_delegate.wasm` stay identical to upstream River's committed WASMs (bring them in by merging upstream, never rebuild them here), and no `common/`, `contracts/` or `delegates/` code was touched. Never run `cargo make build` / `sync-wasm` (they rebuild WASMs and re-key users' data); build only the UI with `dx`. A stale embedded WASM means rooms stop loading / new messages never arrive (upstream rekey commit `ba1d21fc`, V43→V44, 2026-12-29); check upstream first when messages stop loading.
