@@ -14,7 +14,7 @@ jobs:
   check-no-git-stdlib:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Test the guard
         run: ./scripts/tests/check-no-git-stdlib-test.sh
       - name: freenet-stdlib and freenet-macros must not come from git

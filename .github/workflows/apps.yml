@@ -105,7 +105,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -141,7 +141,7 @@ jobs:
         working-directory: apps
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install toolchain
         run: rustup show active-toolchain || rustup toolchain install
@@ -202,7 +202,7 @@ jobs:
       run:
         working-directory: apps
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Rune loads libxkbcommon and libwayland-client via dlopen at run time; the -dev
       # packages are retained here to pull the runtime .so.0 libraries and match
@@ -241,7 +241,7 @@ jobs:
       run:
         working-directory: apps
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Rune loads libxkbcommon and libwayland-client via dlopen at run time; the -dev
       # packages are retained here to pull the runtime .so.0 libraries and match
@@ -326,7 +326,7 @@ jobs:
       run:
         working-directory: apps
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Rune loads libxkbcommon and libwayland-client via dlopen at run time. This job renders
       # nothing; it installs the same packages as the other two so the runner environments match.
@@ -398,7 +398,7 @@ jobs:
       run:
         working-directory: apps
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install system libraries
         run: |
