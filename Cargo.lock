@@ -5021,7 +5021,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "thiserror 2.0.18",
- "toml 0.8.23",
+ "toml 1.1.2+spec-1.1.0",
  "tracing",
  "unicode-segmentation",
  "wasm-bindgen",
