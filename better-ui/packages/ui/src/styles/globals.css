@@ -230,6 +230,16 @@
   position: fixed;
   inset: 0;
   width: 100vw;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Keep app chrome unselectable so double-clicking a rail trigger (e.g. the
+ * account menu) cannot select the whole page in Firefox; content and inputs
+ * opt back into selection. */
+.app-root :is(main, input, textarea) {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* Markdown message prose (ported from ui/assets/tailwind.css). */
