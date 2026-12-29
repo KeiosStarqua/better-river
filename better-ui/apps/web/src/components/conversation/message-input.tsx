@@ -82,6 +82,14 @@ export function MessageInput({
     ta.style.overflowY = ta.scrollHeight > 160 ? 'auto' : 'hidden'
   }, [body])
 
+  useEffect(() => {
+    if (!replyTo) return
+    const ta = textareaRef.current
+    if (!ta) return
+    ta.focus()
+    ta.setSelectionRange(ta.value.length, ta.value.length)
+  }, [replyTo])
+
   const mentionCandidates = useMemo(() => {
     if (!mention) return []
     const query = mention.query.trim().toLowerCase()
@@ -207,7 +215,10 @@ export function MessageInput({
             </div>
             <button
               type="button"
-              onClick={onCancelReply}
+              onClick={() => {
+                onCancelReply?.()
+                textareaRef.current?.focus()
+              }}
               data-testid="cancel-reply-button"
               aria-label="Cancel reply"
               className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-surface-hover hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
