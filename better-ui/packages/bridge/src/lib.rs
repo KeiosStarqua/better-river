@@ -427,6 +427,10 @@ thread_local! {
     static REGISTER_ACK: RefCell<Option<oneshot::Sender<()>>> = RefCell::new(None);
     static SWITCHING: Cell<bool> = Cell::new(false);
     static OUTBOX_BUSY: Cell<bool> = Cell::new(false);
+    static CONNECT_GEN: Cell<u64> = Cell::new(0);
+    static MANUAL_GEN: Cell<u64> = Cell::new(0);
+    static CONNECT_URL: RefCell<Option<String>> = RefCell::new(None);
+    static RECONNECT_PENDING: Cell<bool> = Cell::new(false);
 }
 
 fn set_status(status: Status, error: Option<String>) {
@@ -795,10 +799,23 @@ fn discover_snapshot_json(joined_ids: &HashSet<String>) -> Value {
 // Response handling
 // ---------------------------------------------------------------------------
 
+fn is_missing_delegate_error(error: &ClientError) -> bool {
+    use freenet_stdlib::client_api::{DelegateError, ErrorKind, RequestError};
+    matches!(
+        error.kind(),
+        ErrorKind::RequestError(RequestError::DelegateError(DelegateError::Missing(_)))
+    ) || error.to_string().to_lowercase().contains("missing delegate")
+}
+
 async fn handle_response(result: Result<HostResponse, ClientError>) {
     let response = match result {
         Ok(r) => r,
         Err(e) => {
+            // Legacy delegate probes (archive::auto_look) hit generations this
+            // node doesn't have; that is not a connection failure.
+            if is_missing_delegate_error(&e) {
+                return;
+            }
             set_status(Status::Error, Some(e.to_string()));
             return;
         }
@@ -1060,6 +1077,118 @@ pub fn snapshot() -> String {
     out
 }
 
+fn next_connect_gen() -> u64 {
+    CONNECT_GEN.with(|g| {
+        let next = g.get().wrapping_add(1);
+        g.set(next);
+        next
+    })
+}
+
+fn connection_lost(gen: u64, message: String) {
+    if CONNECT_GEN.with(|g| g.get()) != gen {
+        return;
+    }
+    next_connect_gen();
+    WEB_API.with(|api| {
+        if let Some(api) = api.borrow_mut().take() {
+            api.disconnect("connection lost");
+        }
+    });
+    set_status(Status::Error, Some(message));
+    schedule_reconnect();
+}
+
+fn schedule_reconnect() {
+    if RECONNECT_PENDING.with(|p| p.replace(true)) {
+        return;
+    }
+    let Some(url) = CONNECT_URL.with(|u| u.borrow().clone()) else {
+        RECONNECT_PENDING.with(|p| p.set(false));
+        return;
+    };
+    let manual = MANUAL_GEN.with(|g| g.get());
+    spawn_local(async move {
+        let mut delay = 500u64;
+        loop {
+            sleep(delay as i32).await;
+            if MANUAL_GEN.with(|g| g.get()) != manual {
+                return;
+            }
+            if open_socket(&url, next_connect_gen(), false).await.is_ok() {
+                if MANUAL_GEN.with(|g| g.get()) == manual {
+                    RECONNECT_PENDING.with(|p| p.set(false));
+                }
+                return;
+            }
+            delay = (delay * 2).min(5000);
+        }
+    });
+}
+
+async fn open_socket(url: &str, gen: u64, announce: bool) -> Result<(), String> {
+    let ws = web_sys::WebSocket::new(url).map_err(|e| format!("{e:?}"))?;
+    let (open_tx, open_rx) = oneshot::channel::<()>();
+    let open_tx_cell = Rc::new(RefCell::new(Some(open_tx)));
+    let result_handler = move |result: Result<HostResponse, ClientError>| {
+        if CONNECT_GEN.with(|g| g.get()) != gen {
+            return;
+        }
+        if let Some(tx) = INBOX_TX.with(|i| i.borrow().clone()) {
+            if tx.unbounded_send(result).is_err() {
+                web_sys::console::warn_1(&JsValue::from_str("bridge inbox closed"));
+            }
+        }
+    };
+    let error_handler = move |error: freenet_stdlib::client_api::Error| {
+        if CONNECT_GEN.with(|g| g.get()) != gen {
+            return;
+        }
+        let message = format!("{error}");
+        if message.to_lowercase().contains("missing delegate") {
+            return;
+        }
+        connection_lost(gen, message);
+    };
+    let open_tx_cell_clone = open_tx_cell.clone();
+    let open_handler = move || {
+        if let Some(tx) = open_tx_cell_clone.borrow_mut().take() {
+            let _ = tx.send(());
+        }
+    };
+    spawn_response_loop();
+    let ws_guard = ws.clone();
+    let web_api = WebApi::start(ws, result_handler, error_handler, open_handler);
+    // stdlib's onerror reads ErrorEvent fields off a plain Event and throws;
+    // the close that follows reports the same thing (same workaround as river-ui).
+    ws_guard.set_onerror(None);
+    WEB_API.with(|api| *api.borrow_mut() = Some(web_api));
+    if announce {
+        set_status(Status::Connecting, None);
+    }
+
+    match wait_timeout(open_rx, 5000).await {
+        Some(Ok(())) => {
+            if CONNECT_GEN.with(|g| g.get()) != gen {
+                return Err("connection superseded".into());
+            }
+            set_status(Status::Connected, None);
+            spawn_local(async { load_rooms().await });
+            Ok(())
+        }
+        _ => {
+            WEB_API.with(|api| {
+                if let Some(api) = api.borrow_mut().take() {
+                    api.disconnect("connect timeout");
+                }
+            });
+            let err = "WebSocket connection failed or timed out".to_string();
+            set_status(Status::Error, Some(err.clone()));
+            Err(err)
+        }
+    }
+}
+
 #[wasm_bindgen]
 pub async fn connect(ws_url: String, auth_token: Option<String>) -> Result<(), JsValue> {
     console_error_panic_hook::set_once();
@@ -1076,67 +1205,20 @@ pub async fn connect(ws_url: String, auth_token: Option<String>) -> Result<(), J
         }
         _ => ws_url,
     };
-    let ws = web_sys::WebSocket::new(&url).map_err(|e| JsValue::from_str(&format!("{e:?}")))?;
-    spawn_response_loop();
-    let inbox_tx = INBOX_TX.with(|i| i.borrow().clone());
-    let (open_tx, open_rx) = oneshot::channel::<()>();
-    let open_tx_cell = Rc::new(RefCell::new(Some(open_tx)));
-
-    let result_handler = move |result: Result<HostResponse, ClientError>| {
-        if let Some(tx) = INBOX_TX.with(|i| i.borrow().clone()) {
-            if tx.unbounded_send(result).is_err() {
-                web_sys::console::warn_1(&JsValue::from_str("bridge inbox closed"));
-            }
-        }
-    };
-    let error_handler = move |error: freenet_stdlib::client_api::Error| {
-        let message = format!("{error}");
-        let lower = message.to_lowercase();
-        if lower.contains("missing delegate") {
-            return;
-        }
-        set_status(Status::Error, Some(message));
-    };
-    let open_tx_cell_clone = open_tx_cell.clone();
-    let open_handler = move || {
-        if let Some(tx) = open_tx_cell_clone.borrow_mut().take() {
-            let _ = tx.send(());
-        }
-    };
-    let _ = inbox_tx;
-    let ws_guard = ws.clone();
-    let web_api = WebApi::start(ws, result_handler, error_handler, open_handler);
-    // stdlib's onerror reads ErrorEvent fields off a plain Event and throws;
-    // the close that follows reports the same thing (same workaround as river-ui).
-    ws_guard.set_onerror(None);
-    WEB_API.with(|api| *api.borrow_mut() = Some(web_api));
-    set_status(Status::Connecting, None);
-
-    match wait_timeout(open_rx, 5000).await {
-        Some(Ok(())) => {
-            set_status(Status::Connected, None);
-            spawn_local(async { load_rooms().await });
-            Ok(())
-        }
-        _ => {
-            WEB_API.with(|api| {
-                if let Some(api) = api.borrow_mut().take() {
-                    api.disconnect("connect timeout");
-                }
-            });
-            set_status(
-                Status::Error,
-                Some("WebSocket connection failed or timed out".into()),
-            );
-            Err(JsValue::from_str(
-                "WebSocket connection failed or timed out",
-            ))
-        }
-    }
+    MANUAL_GEN.with(|g| g.set(g.get().wrapping_add(1)));
+    RECONNECT_PENDING.with(|p| p.set(false));
+    CONNECT_URL.with(|u| *u.borrow_mut() = Some(url.clone()));
+    open_socket(&url, next_connect_gen(), true)
+        .await
+        .map_err(|e| JsValue::from_str(&e))
 }
 
 #[wasm_bindgen]
 pub fn disconnect() {
+    MANUAL_GEN.with(|g| g.set(g.get().wrapping_add(1)));
+    RECONNECT_PENDING.with(|p| p.set(false));
+    CONNECT_URL.with(|u| *u.borrow_mut() = None);
+    next_connect_gen();
     WEB_API.with(|api| {
         if let Some(api) = api.borrow_mut().take() {
             api.disconnect("client closed");
