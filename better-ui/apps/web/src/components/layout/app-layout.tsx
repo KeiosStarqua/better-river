@@ -1,6 +1,13 @@
 import type { ReactNode } from 'react'
 import { useRouterState } from '@tanstack/react-router'
-import { ChatCircleIcon, ListIcon, UsersIcon } from '@phosphor-icons/react'
+import {
+  ArrowsClockwiseIcon,
+  ChatCircleIcon,
+  ListIcon,
+  UsersIcon,
+  WarningCircleIcon,
+} from '@phosphor-icons/react'
+import { Button } from '@better-river/ui/components/button'
 import { cn } from '@better-river/ui/lib/utils'
 import { useAppStore } from '#/lib/store'
 import { RoomsRail } from './rooms-rail'
@@ -33,6 +40,41 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
   return (
     <div className="app-root flex h-full w-full flex-col overflow-hidden bg-bg text-text">
+      {store.connectionStatus === 'error' && (
+        <div
+          role="alert"
+          data-testid="connection-error-notice"
+          className="flex shrink-0 flex-wrap items-center gap-2 border-b border-error/30 bg-error-bg px-3 py-2 sm:gap-3 sm:px-4"
+        >
+          <WarningCircleIcon
+            className="size-4 shrink-0 text-danger-text"
+            aria-hidden="true"
+          />
+          <p className="min-w-48 flex-1 text-sm text-text">
+            <span className="font-semibold">Connection error.</span> Reload the
+            page to reconnect to your local Freenet node and load your rooms.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            onClick={() => window.location.reload()}
+            data-testid="connection-error-reload"
+          >
+            <ArrowsClockwiseIcon className="size-4" aria-hidden="true" />
+            Reload page
+          </Button>
+          {store.connectionError ? (
+            <p
+              className="w-full truncate text-xs text-danger-text"
+              title={store.connectionError}
+            >
+              {store.connectionError}
+            </p>
+          ) : null}
+        </div>
+      )}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <RoomsRail />
 

@@ -130,9 +130,6 @@ function HomePage() {
           </div>
         </>
       ) : null}
-      {store.connectionStatus === 'error' && store.connectionError ? (
-        <p className="max-w-md text-xs text-danger-text">{store.connectionError}</p>
-      ) : null}
     </div>
   )
 }
