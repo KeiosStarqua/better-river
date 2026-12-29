@@ -10,6 +10,8 @@ export function useStickyScroll(resetKey: string, messageCount: number, lastFrom
   const atBottomRef = useRef(true)
   const prevKeyRef = useRef<string | null>(null)
   const prevCountRef = useRef(messageCount)
+  const savedScrollTopRef = useRef(0)
+  const hiddenRef = useRef(false)
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
     const el = scrollRef.current
@@ -53,7 +55,20 @@ export function useStickyScroll(resetKey: string, messageCount: number, lastFrom
         el.scrollTop = el.scrollHeight
       }
     }
-    const observer = new ResizeObserver(pin)
+    const observer = new ResizeObserver(() => {
+      // Mobile hides the conversation with display:none (Rooms tab), which
+      // resets scrollTop to 0; restore the position when it becomes visible.
+      if (el.clientHeight === 0) {
+        hiddenRef.current = true
+        return
+      }
+      if (hiddenRef.current) {
+        hiddenRef.current = false
+        if (atBottomRef.current) el.scrollTop = el.scrollHeight
+        else el.scrollTop = savedScrollTopRef.current
+      }
+      pin()
+    })
     observer.observe(el)
     if (el.firstElementChild) observer.observe(el.firstElementChild)
     const frame = requestAnimationFrame(pin)
@@ -68,9 +83,10 @@ export function useStickyScroll(resetKey: string, messageCount: number, lastFrom
 
   const handleScroll = useCallback(() => {
     const el = scrollRef.current
-    if (!el) return
+    if (!el || el.clientHeight === 0 || hiddenRef.current) return
     const near = el.scrollHeight - el.scrollTop - el.clientHeight < 96
     atBottomRef.current = near
+    savedScrollTopRef.current = el.scrollTop
     setAtBottom(near)
   }, [])
 
