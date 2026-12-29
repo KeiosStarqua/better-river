@@ -49,6 +49,7 @@ Turborepo + pnpm workspace for the TanStack Start (React + Vite + Tailwind v4) r
 - Shared reusable components go in `packages/ui/src`; feature components stay in `apps/web/src/components/<feature>/`.
 - Keep Freenet/WASM calls in `packages/client` (typed SDK) and Rust protocol/crypto work in `packages/bridge`; `apps/web` stays UI only. When changing `packages/bridge/src/lib.rs` or `packages/client/src/*`, rebuild the bridge (`pnpm build:bridge`) and re-run `pnpm typecheck`.
 - Root Better River rules still apply: do not touch `contracts/`, `delegates/`, `common/`, or committed WASMs. `packages/bridge` only consumes the committed WASMs; UI-only Better River changes never re-key rooms.
+- Auto-deploy after every code change in `better-ui`: once `pnpm --filter @better-river/web build` passes, run `fdev website update apps/web/dist/client --key better-river` without waiting for confirmation, then verify the served page references the new `assets/index-*.js` and that asset returns 200. The contract id stays `HY5wV8vCmrUbdsDSyyfoUA3P3eiGLi1Wwo2hVVETzQUF`.
 
 ## Verification
 
