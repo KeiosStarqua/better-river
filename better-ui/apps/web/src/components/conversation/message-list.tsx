@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { toast } from 'sonner'
 import { ArrowDownIcon, ChatCircleIcon } from '@phosphor-icons/react'
 import { EmptyState } from '@better-river/ui/components/arc/empty-state/empty-state'
 import { dayKey } from '#/lib/format'
@@ -33,7 +34,10 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
 
   const jumpToMessage = useCallback((messageId: string) => {
     const target = document.getElementById(messageId)
-    if (!target) return
+    if (!target) {
+      toast('Quoted message is not in this room anymore')
+      return
+    }
     target.scrollIntoView({ behavior: 'smooth', block: 'center' })
     setHighlightedId(messageId)
     if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current)

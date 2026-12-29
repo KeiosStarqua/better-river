@@ -43,6 +43,7 @@ export function useStickyScroll(resetKey: string, messageCount: number, lastFrom
     }
   }, [resetKey, messageCount, lastFromSelf, scrollToBottom])
 
+  const hasMessages = messageCount > 0
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
@@ -62,7 +63,8 @@ export function useStickyScroll(resetKey: string, messageCount: number, lastFrom
       cancelAnimationFrame(frame)
       window.clearTimeout(timer)
     }
-  })
+    // Re-run only on mount/room/message-presence changes; a jump highlight re-render must not re-pin to the bottom.
+  }, [resetKey, hasMessages])
 
   const handleScroll = useCallback(() => {
     const el = scrollRef.current
