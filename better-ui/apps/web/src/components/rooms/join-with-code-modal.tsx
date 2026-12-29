@@ -14,7 +14,11 @@ import { Button } from '@better-river/ui/components/button'
 import { Label } from '@better-river/ui/components/label'
 import { Textarea } from '@better-river/ui/components/textarea'
 import { useAppStore } from '#/lib/store'
-import { INVALID_INVITE_MESSAGE, extractInviteCode } from '#/components/invites/invite-code'
+import {
+  INVALID_INVITE_MESSAGE,
+  extractInviteCode,
+  extractRoomKey,
+} from '#/components/invites/invite-code'
 
 function JoinCodeForm({ onClose }: { onClose: () => void }) {
   const store = useAppStore()
@@ -26,13 +30,16 @@ function JoinCodeForm({ onClose }: { onClose: () => void }) {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const extracted = extractInviteCode(code)
-    if (!extracted) {
+    const roomKey = extracted ? null : extractRoomKey(code)
+    if (!extracted && !roomKey) {
       setError(INVALID_INVITE_MESSAGE)
       return
     }
     if (joining) return
     setJoining(true)
-    const roomId = await store.acceptInvitationCode(extracted)
+    const roomId = extracted
+      ? await store.acceptInvitationCode(extracted)
+      : await store.joinRoom(roomKey!)
     setJoining(false)
     if (!roomId) {
       setError('Could not join that room. Check the invite code and try again.')
@@ -70,8 +77,8 @@ function JoinCodeForm({ onClose }: { onClose: () => void }) {
           </p>
         ) : (
           <p className="text-xs text-text-muted">
-            Paste the full invitation link or just the code starting with{' '}
-            <span className="font-mono">river-invite-</span>.
+            Paste an invite code, an invite link, or a public room link
+            containing <span className="font-mono">?room=</span>.
           </p>
         )}
       </div>

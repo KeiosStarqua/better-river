@@ -18,6 +18,7 @@ import {
 import {
   INVALID_INVITE_MESSAGE,
   extractInviteCode,
+  extractRoomKey,
 } from '#/components/invites/invite-code'
 
 export const Route = createFileRoute('/invites')({
@@ -52,14 +53,17 @@ function InvitesPage() {
   async function handleOpenInvitation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const code = extractInviteCode(codeInput)
-    if (!code) {
+    const roomKey = code ? null : extractRoomKey(codeInput)
+    if (!code && !roomKey) {
       setCodeError(INVALID_INVITE_MESSAGE)
       return
     }
     setCodeError(null)
-    const roomId = await store.acceptInvitationCode(code)
+    const roomId = code
+      ? await store.acceptInvitationCode(code)
+      : await store.joinRoom(roomKey!)
     if (!roomId) {
-      setCodeError('Could not join that room. Check the invite code and try again.')
+      setCodeError('Could not join that room. Check the invite code or link and try again.')
       return
     }
     setCodeInput('')

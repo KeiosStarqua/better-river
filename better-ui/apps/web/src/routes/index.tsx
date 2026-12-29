@@ -1,8 +1,10 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { HashIcon, PlusIcon, CompassIcon } from '@phosphor-icons/react'
+import { toast } from 'sonner'
 import { Button } from '@better-river/ui/components/button'
 import { useAppStore } from '#/lib/store'
+import { extractRoomKey } from '#/components/invites/invite-code'
 
 export const Route = createFileRoute('/')({
   component: HomePage,
@@ -11,24 +13,56 @@ export const Route = createFileRoute('/')({
 function HomePage() {
   const store = useAppStore()
   const navigate = useNavigate()
+  const [roomOpenFailed, setRoomOpenFailed] = useState(false)
+  const roomJoinAttempted = useRef(false)
   const targetId = store.rooms[0]?.id ?? null
   const inviteCode = useMemo(() => {
     if (typeof window === 'undefined') return null
     const params = new URLSearchParams(window.location.search)
     return params.get('invitation') ?? params.get('code')
   }, [])
+  // A Freenet share link (`freenet.org/open#<contract>/?room=<owner key>`)
+  // puts the room address in the web app's URL/query; opened on Better River's
+  // origin it opens or joins that public room.
+  const roomLinkKey = useMemo(() => {
+    if (typeof window === 'undefined') return null
+    return extractRoomKey(window.location.href)
+  }, [])
+  const linkedRoom = roomLinkKey
+    ? store.rooms.find((room) => room.id === roomLinkKey)
+    : null
 
   useEffect(() => {
     if (inviteCode) {
       navigate({ to: '/invites', replace: true })
       return
     }
+    if (roomLinkKey) {
+      if (linkedRoom) {
+        store.selectRoom(linkedRoom.id)
+        navigate({ to: '/room/$roomId', params: { roomId: linkedRoom.id }, replace: true })
+        return
+      }
+      if (!store.loaded || roomJoinAttempted.current) return
+      roomJoinAttempted.current = true
+      void store.joinRoom(roomLinkKey).then((roomId) => {
+        if (!roomId) {
+          setRoomOpenFailed(true)
+          return
+        }
+        store.selectRoom(roomId)
+        store.setMobileView('chat')
+        toast.success('Joined room')
+        navigate({ to: '/room/$roomId', params: { roomId }, replace: true })
+      })
+      return
+    }
     if (targetId) {
       navigate({ to: '/room/$roomId', params: { roomId: targetId }, replace: true })
     }
-  }, [inviteCode, targetId, navigate])
+  }, [inviteCode, roomLinkKey, linkedRoom, targetId, store, navigate])
 
-  if (targetId) {
+  if (targetId || (roomLinkKey && !roomOpenFailed && !linkedRoom)) {
     return (
       <div className="flex h-full items-center justify-center text-sm text-text-muted">
         Opening room…
