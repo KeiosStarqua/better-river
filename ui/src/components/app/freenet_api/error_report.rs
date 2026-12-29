@@ -707,7 +707,10 @@ mod tests {
         let mut r = report(LABEL_ROOM_NOT_FOUND, "Gone", "Gone");
         r.time = None;
         r.stack = None;
-        assert_eq!(format_diagnostics(&r, ""), "Better River: Room not found\nGone");
+        assert_eq!(
+            format_diagnostics(&r, ""),
+            "Better River: Room not found\nGone"
+        );
     }
 
     #[test]
