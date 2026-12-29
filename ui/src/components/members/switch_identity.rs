@@ -216,13 +216,11 @@ pub(crate) fn SwitchIdentityModal(is_active: Signal<bool>) -> Element {
 
         let mine = load_generation.get().wrapping_add(1);
         load_generation.set(mine);
-        crate::util::defer(move || {
-            busy.set(None);
-            error.set(None);
-            notice.set(None);
-            loaded_for.set(None);
-            alternates.set(Vec::new());
-        });
+        busy.set(None);
+        error.set(None);
+        notice.set(None);
+        loaded_for.set(None);
+        alternates.set(Vec::new());
         let Some(owner) = owner.filter(|_| open) else {
             return;
         };
@@ -395,7 +393,7 @@ pub(crate) fn SwitchIdentityModal(is_active: Signal<bool>) -> Element {
                             class: "rounded-xl border border-dashed border-border px-4 py-4",
                             p { class: "text-[15px] font-medium text-text", "You only have one identity in this room." }
                             p { class: "mt-1 text-[13px] text-text-muted",
-                                "Import an identity token to add another one. Your current identity stays saved, so you can switch back."
+                                "Import an identity token for this room to add another one. Your current identity stays saved, so you can switch back."
                             }
                         }
                     } else {

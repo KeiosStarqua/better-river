@@ -549,6 +549,20 @@ test.describe("Ownership", () => {
     await expectOwnerAgain(page, "closing it gives the dots back");
   });
 
+  test("the Switch identity dialog hides the room's dots at once", async ({ page }) => {
+    await connectedRoom(page);
+    test.skip(await narrowLayout(page), "below 48rem the member list replaces the chat (the panel test covers it)");
+    await editAndMark(page);
+    await expectPainted(page);
+    await expectSuppressedAtOnce(page, "the Switch identity dialog covers the room", async () => {
+      await page.getByTestId("switch-identity-button").click();
+      await expect(page.getByTestId("switch-identity-backdrop")).toBeVisible();
+    });
+    await page.getByTestId("identity-switcher-close").click();
+    await expect(page.getByTestId("switch-identity-backdrop")).toHaveCount(0);
+    await expectOwnerAgain(page, "closing it gives the dots back");
+  });
+
   test("a DM thread keeps the room's dots hidden while it is open", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");

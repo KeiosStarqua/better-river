@@ -5,7 +5,7 @@ import { callRiverTest } from "./river-test";
 // Switch identity lists the room's current identity and every other identity
 // the device has for it (identities are per room, not per account).
 
-const dialog = (page: import("@playwright/test").Page) => page.getByTestId("switch-identity-modal");
+const dialog = (page: import("@playwright/test").Page) => page.locator("#switch-identity-modal");
 
 test.describe("Switch identity", () => {
   test.use({ viewport: { width: 1280, height: 800 } });

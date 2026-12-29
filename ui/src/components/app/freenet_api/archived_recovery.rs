@@ -1565,7 +1565,7 @@ async fn switch_live(owner: VerifyingKey, identity: VerifyingKey) -> Result<(), 
         .into_iter()
         .find(|(o, room)| *o == owner && room.self_verifying_key() == Some(identity))
         .map(|(_, room)| crate::components::members::identity_copy(&room))
-        .ok_or("Better River no longer has that identity to hand. Look for older rooms again.")?;
+        .ok_or("That identity is no longer available. Close and reopen Switch identity to refresh the list.")?;
     let was_kept = with_state(|s| {
         s.kept
             .iter()
