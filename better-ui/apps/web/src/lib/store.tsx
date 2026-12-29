@@ -266,7 +266,6 @@ export interface AppStore {
   setMobileView: (view: MobileView) => void
   setMembersPanelOpen: (open: boolean | null) => void
   toggleMembersPanel: () => void
-  setConnectionStatus: (status: SyncStatus) => void
   setTheme: (theme: ThemeMode) => void
   updateUi: (patch: Partial<AppUiState>) => void
   setDraftText: (roomId: string, text: string) => void
@@ -1305,7 +1304,6 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       setMobileView,
       setMembersPanelOpen,
       toggleMembersPanel,
-      setConnectionStatus,
       setTheme,
       updateUi,
       setDraftText,

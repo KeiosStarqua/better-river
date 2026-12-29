@@ -48,13 +48,6 @@ import type { Member, SyncStatus, ThemeMode } from '#/lib/types'
 import { extractRoomKey, extractRoomReference } from '#/components/invites/invite-code'
 import { avatarStyle, formatRelative, hueForName, initials } from '#/lib/format'
 
-const CONNECTION_ORDER: SyncStatus[] = [
-  'connected',
-  'connecting',
-  'disconnected',
-  'error',
-]
-
 const CONNECTION_META: Record<
   SyncStatus,
   {
@@ -271,10 +264,6 @@ export function RoomsRail() {
   )
 
   const connection = CONNECTION_META[store.connectionStatus]
-  const cycleConnection = () => {
-    const index = CONNECTION_ORDER.indexOf(store.connectionStatus)
-    store.setConnectionStatus(CONNECTION_ORDER[(index + 1) % CONNECTION_ORDER.length])
-  }
 
   const themeMeta = THEME_META[store.theme]
   const cycleTheme = () => {
@@ -426,11 +415,10 @@ export function RoomsRail() {
             </PopoverContent>
           </Popover>
         </div>
-        <button
-          type="button"
-          onClick={cycleConnection}
-          className="inline-flex w-fit items-center gap-1 rounded-full border border-border bg-panel px-2 py-1 text-xs transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label={`Network status: ${connection.label}. Click to change.`}
+        <div
+          role="status"
+          className="inline-flex w-fit items-center gap-1 rounded-full border border-border bg-panel px-2 py-0.5 text-xs"
+          aria-label={`Network status: ${connection.label}`}
           title={`Network: ${connection.label}`}
           data-testid="connection-status"
         >
@@ -442,7 +430,7 @@ export function RoomsRail() {
             pulse={connection.pulse}
             size="sm"
           />
-        </button>
+        </div>
       </header>
 
       <div className="flex shrink-0 flex-col gap-2 px-3 pb-2 pt-3">

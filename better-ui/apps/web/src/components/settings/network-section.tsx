@@ -1,10 +1,11 @@
-import { useEffect, useRef } from 'react'
+import { useState } from 'react'
 import { ArrowsClockwiseIcon, GlobeIcon } from '@phosphor-icons/react'
 import { StatusDot } from '@better-river/ui/components/arc/status-dot/status-dot'
 import { Button } from '@better-river/ui/components/button'
 import { Input } from '@better-river/ui/components/input'
 import { Label } from '@better-river/ui/components/label'
 import { cn } from '@better-river/ui/lib/utils'
+import { connectToNode } from '@better-river/client'
 import { useAppStore } from '#/lib/store'
 import type { SyncStatus } from '#/lib/types'
 import { toast } from 'sonner'
@@ -27,30 +28,21 @@ const STATUS_MAP: Record<
 
 export function NetworkSection() {
   const store = useAppStore()
-  const reconnectTimer = useRef<number | null>(null)
-  const setConnectionStatus = store.setConnectionStatus
-  const connecting = store.connectionStatus === 'connecting'
+  const [reconnecting, setReconnecting] = useState(false)
+  const connecting = reconnecting || store.connectionStatus === 'connecting'
   const status = STATUS_MAP[store.connectionStatus]
 
-  useEffect(
-    () => () => {
-      if (reconnectTimer.current !== null) {
-        window.clearTimeout(reconnectTimer.current)
-        reconnectTimer.current = null
-        setConnectionStatus('connected')
-      }
-    },
-    [setConnectionStatus],
-  )
-
-  const handleReconnect = () => {
-    if (reconnectTimer.current !== null) return
-    setConnectionStatus('connecting')
-    reconnectTimer.current = window.setTimeout(() => {
-      reconnectTimer.current = null
-      setConnectionStatus('connected')
+  const handleReconnect = async () => {
+    if (connecting) return
+    setReconnecting(true)
+    try {
+      await connectToNode()
       toast.success('Reconnected to local node')
-    }, 900)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      setReconnecting(false)
+    }
   }
 
   return (
