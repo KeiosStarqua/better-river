@@ -78,7 +78,8 @@ Default section order:
 
 ### Better River deploy (Keios, 2026-12-29)
 
-- Better River is River's UI renamed and published as its own static Freenet website. **Same backend as River**: `ui/public/contracts/room_contract.wasm` and `chat_delegate.wasm` are unchanged, and no `common/`, `contracts/` or `delegates/` code was touched. Never run `cargo make build` / `sync-wasm` (they rebuild WASMs and re-key users' data); build only the UI with `dx`.
+- Better River is River's UI renamed and published as its own static Freenet website. **Same backend as River**: `ui/public/contracts/room_contract.wasm` and `chat_delegate.wasm` stay identical to upstream River's committed WASMs (bring them in by merging upstream, never rebuild them here), and no `common/`, `contracts/` or `delegates/` code was touched. Never run `cargo make build` / `sync-wasm` (they rebuild WASMs and re-key users' data); build only the UI with `dx`. A stale embedded WASM means rooms stop loading / new messages never arrive (upstream rekey commit `ba1d21fc`, V43→V44, 2026-12-29); check upstream first when messages stop loading.
+- Chat delegate storage is scoped per webapp origin (contract id) and the node attests the origin from the contract shell: Better River (`HY5...`) has its own rooms, signing keys and DMs, separate from River (`raAq...`) on the same node. Opening River shows River's rooms; this is expected, not a bug.
 - Website key: `better-river` (`~/.config/freenet/website-keys/better-river.toml`; back it up, never commit or print it). Contract id: `HY5wV8vCmrUbdsDSyyfoUA3P3eiGLi1Wwo2hVVETzQUF`.
 - URL: `http://127.0.0.1:7509/v1/contract/web/HY5wV8vCmrUbdsDSyyfoUA3P3eiGLi1Wwo2hVVETzQUF/`
 - Build (needs `dx` 0.7.10, temporary binary was at `/tmp/opencode/dx-0.7.10/dx`): `cd ui && npm ci && npm run build:css && dx build --release --base-path v1/contract/web/HY5wV8vCmrUbdsDSyyfoUA3P3eiGLi1Wwo2hVVETzQUF`. Output: `target/dx/river-ui/release/web/public`.
@@ -86,13 +87,14 @@ Default section order:
 - Publish/update: `fdev website update ./target/dx/river-ui/release/web/public --key better-river` (later) or `fdev website publish ...` only if the key is ever rotated. Both never change the Better River contract id for the same key.
 - Do **not** run `cargo make publish-river`: that publishes the old River web container to River's contract `raAqMhMG...` and uses River's pointer/migration gates.
 - `ui/Dioxus.toml`'s `base_path` and `ui/src/public_room.rs`'s public-room share link use the Better River contract id. `generation_watch`'s River pointer watch is off (`WATCH_RIVER_POINTERS=false`): River's pointer records describe River's own builds, and watching them would reload Better River whenever upstream River re-keys.
-- Verified 2026-12-29 in headless Chromium via the local gateway: shell title, rail brand, welcome heading all say Better River; Wasm UI connected to the local node. After disabling `WATCH_RIVER_POINTERS`, reloaded the live contract: no update banner, title "Better River - Freenet", status Connected, zero console/page errors.
+- Verified 2026-12-29 after merging upstream `3297e0df` (V44 room contract `66216fe5...`, delegate `9bea7b0f...`) and republishing: headless Chromium via the local gateway shows Better River connected, title "Better River - Freenet", Freenet room messages loading (273 members, current messages), zero console/page errors. Local node module-cache eviction warning in logs is benign for this check.
+- Merge commit `62f3126a` brought upstream main into `main` keeping Better River branding and contract ids; local main is now upstream `3297e0df` plus Better River changes.
 - The old River contract `raAqMhMG7KUpXBU2SxgCQ3Vh4PYjttxdSWd9ftV7RLv` belongs to the Freenet team: never publish to it or modify `published-contract/`; all Better River deploys use the `better-river` website key above.
 - `target/` and `ui/node_modules/` are regenerable build artifacts; clean them when no longer needed.
 
 ### Git upstream (Keios, 2026-12-29)
 
-- Local `main` is upstream River commit `6723514b` (#1299, the snapshot Better River forked from) plus the Better River changes on top. Remote `upstream` = https://github.com/freenet/river.git (fetch only; push URL is disabled). There is no own `origin` yet.
+- Local `main` is upstream River `3297e0df` (merged 2026-12-29 in `62f3126a`, originally forked at `6723514b`) plus the Better River changes on top. Remote `upstream` = https://github.com/freenet/river.git (fetch only; push URL is disabled). There is no own `origin` yet.
 - Pull new River logic with `git fetch upstream main && git merge upstream/main`. Resolve conflicts keeping Better River branding/contract ids, and never modify the committed WASMs.
 - **Check River upstream regularly** (at the start of every task/session and at least once a day): run `git fetch upstream main && git log --oneline main..upstream/main` (plus `git diff --stat main...upstream/main` when commits exist). If River changed any code or logic Better River uses, bring it into Better River immediately via merge/port rather than letting divergence accumulate.
 
