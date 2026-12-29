@@ -28,6 +28,7 @@ test.describe("Switch identity", () => {
     await expect(dialog(page).getByTestId("identity-switcher-empty")).toContainText(
       "Your current identity stays saved, so you can switch back."
     );
+    await expect(dialog(page).getByTestId("identity-switcher-create")).toBeVisible();
 
     // Escape closes and returns focus to the control that opened the dialog.
     await page.keyboard.press("Escape");
@@ -77,6 +78,27 @@ test.describe("Switch identity", () => {
     await expect(rows.nth(1)).toContainText("Former Member");
     await expect(rows.nth(1)).toContainText("Not a member");
     await expect(rows.nth(1)).toHaveAccessibleName("Switch to Former Member (not a member)");
+    expect(panics).toEqual([]);
+  });
+
+  test("creates a new identity in the room and keeps the old one to switch back", async ({ page }) => {
+    const panics = panicsOf(page);
+    await openRoomWithComposer(page);
+    await page.getByTestId("switch-identity-button").click();
+    const current = dialog(page).locator('[data-testid^="identity-row-"][data-current="true"]');
+    const beforeTestId = await current.getAttribute("data-testid");
+
+    await dialog(page).getByTestId("identity-switcher-create").click();
+
+    await expect(dialog(page).getByTestId("identity-switcher-notice")).toContainText(
+      "You're now using"
+    );
+    const rows = dialog(page).locator('[data-testid^="identity-row-"]');
+    await expect(rows).toHaveCount(2);
+    await expect(current).toHaveCount(1);
+    expect(await current.getAttribute("data-testid")).not.toBe(beforeTestId);
+    await expect(current).toContainText("Current");
+    await expect(rows.nth(1)).toContainText("Switch");
     expect(panics).toEqual([]);
   });
 });

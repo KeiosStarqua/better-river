@@ -1533,6 +1533,16 @@ pub(crate) fn claim_switch() -> bool {
     !SWITCHING.swap(true, Ordering::Relaxed)
 }
 
+/// Create a fresh member identity in room `owner`, then switch to it. Call
+/// after [`claim_switch`]; releases the switch claim on every return.
+pub(crate) async fn create_new_identity(
+    owner: VerifyingKey,
+) -> Result<(VerifyingKey, String), String> {
+    let result = crate::components::members::create_new_identity_in_room(owner).await;
+    SWITCHING.store(false, Ordering::Relaxed);
+    result
+}
+
 /// Switch room `owner` to the older `identity`. Call after [`claim_switch`].
 pub(crate) async fn switch_identity(
     owner: VerifyingKey,

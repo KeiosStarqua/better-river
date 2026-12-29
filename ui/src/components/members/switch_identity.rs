@@ -10,11 +10,12 @@ use ed25519_dalek::VerifyingKey;
 use river_core::room_state::member::MemberId;
 
 use crate::components::app::freenet_api::archived_recovery::{
-    alternate_identities, claim_switch, load_alternate_identities, own_name, switch_identity,
+    alternate_identities, claim_switch, create_new_identity, load_alternate_identities, own_name,
+    switch_identity,
 };
 use crate::components::app::{CURRENT_ROOM, ROOMS};
 use crate::components::conversation::avatar;
-use crate::components::icons::{line_icon, IMPORT_ICON_PATH};
+use crate::components::icons::{line_icon, IMPORT_ICON_PATH, PLUS_ICON_PATH};
 use crate::components::user_wait_dots::LocalModals;
 use crate::room_data::RoomData;
 use crate::util::signal_guard;
@@ -177,6 +178,48 @@ fn start_switch(
     });
 }
 
+/// Create a fresh identity for the room and switch to it; the current identity
+/// is kept first, so the switch can be reversed.
+fn start_create_identity(
+    owner: VerifyingKey,
+    mut creating: Signal<bool>,
+    mut error: Signal<Option<String>>,
+    mut notice: Signal<Option<String>>,
+    mut alternates: Signal<Vec<RoomData>>,
+) {
+    if !claim_switch() {
+        crate::util::defer(move || {
+            error.set(Some(
+                "A switch is already in progress. Try again when it finishes.".to_string(),
+            ));
+        });
+        return;
+    }
+    crate::util::defer(move || {
+        creating.set(true);
+        error.set(None);
+        notice.set(None);
+    });
+    crate::util::safe_spawn_local(async move {
+        let result = create_new_identity(owner).await;
+        let refreshed = result.as_ref().ok().map(|_| alternate_identities(owner));
+        crate::util::defer(move || {
+            creating.set(false);
+            match result {
+                Ok((_, name)) => {
+                    if let Some(rows) = refreshed {
+                        alternates.set(rows);
+                    }
+                    notice.set(Some(format!(
+                        "Created {name}. You're now using it in this room."
+                    )));
+                }
+                Err(e) => error.set(Some(e)),
+            }
+        });
+    });
+}
+
 #[component]
 pub(crate) fn SwitchIdentityModal(is_active: Signal<bool>) -> Element {
     let local_modals = use_context::<LocalModals>();
@@ -185,6 +228,7 @@ pub(crate) fn SwitchIdentityModal(is_active: Signal<bool>) -> Element {
     let mut alternates = use_signal(Vec::<RoomData>::new);
     let mut loaded_for = use_signal(|| None::<VerifyingKey>);
     let mut busy = use_signal(|| None::<VerifyingKey>);
+    let mut creating = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let mut notice = use_signal(|| None::<String>);
     // Which (open, room) the effect last handled: a contended nudge or a
@@ -217,6 +261,7 @@ pub(crate) fn SwitchIdentityModal(is_active: Signal<bool>) -> Element {
         let mine = load_generation.get().wrapping_add(1);
         load_generation.set(mine);
         busy.set(None);
+        creating.set(false);
         error.set(None);
         notice.set(None);
         loaded_for.set(None);
@@ -247,7 +292,9 @@ pub(crate) fn SwitchIdentityModal(is_active: Signal<bool>) -> Element {
     });
 
     let on_close = use_callback(move |_| {
-        if busy.try_peek().is_ok_and(|busy| busy.is_some()) {
+        if busy.try_peek().is_ok_and(|busy| busy.is_some())
+            || creating.try_peek().is_ok_and(|creating| *creating)
+        {
             return;
         }
         crate::util::defer(move || {
@@ -280,6 +327,13 @@ pub(crate) fn SwitchIdentityModal(is_active: Signal<bool>) -> Element {
     };
     let busy_identity = match busy.try_read() {
         Ok(busy) => *busy,
+        Err(_) => {
+            signal_guard::schedule_nudge();
+            return rsx! {};
+        }
+    };
+    let creating_now = match creating.try_read() {
+        Ok(creating) => *creating,
         Err(_) => {
             signal_guard::schedule_nudge();
             return rsx! {};
@@ -395,7 +449,7 @@ pub(crate) fn SwitchIdentityModal(is_active: Signal<bool>) -> Element {
                             class: "rounded-xl border border-dashed border-border px-4 py-4",
                             p { class: "text-[15px] font-medium text-text", "You only have one identity in this room." }
                             p { class: "mt-1 text-[13px] text-text-muted",
-                                "Import an identity token for this room to add another one. Your current identity stays saved, so you can switch back."
+                                "Create a new identity or import an identity token to add another one. Your current identity stays saved, so you can switch back."
                             }
                         }
                     } else {
@@ -487,32 +541,55 @@ pub(crate) fn SwitchIdentityModal(is_active: Signal<bool>) -> Element {
                 }
 
                 div { class: "mt-4 flex flex-wrap items-center justify-between gap-3",
-                    button {
-                        "data-testid": "identity-switcher-import",
-                        r#type: "button",
-                        class: "inline-flex items-center gap-1.5 px-3 py-2 bg-surface hover:bg-surface-hover border border-border-hover text-text text-[13px] font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
-                        disabled: busy_identity.is_some(),
-                        onclick: move |_| {
-                            if busy.try_peek().is_ok_and(|busy| busy.is_some()) {
-                                return;
+                    div { class: "flex flex-wrap items-center gap-2",
+                        button {
+                            "data-testid": "identity-switcher-create",
+                            r#type: "button",
+                            class: "inline-flex items-center gap-1.5 px-3 py-2 bg-accent text-white text-[13px] font-medium rounded-lg transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed",
+                            disabled: busy_identity.is_some() || creating_now,
+                            onclick: move |_| start_create_identity(
+                                owner,
+                                creating,
+                                error,
+                                notice,
+                                alternates,
+                            ),
+                            {line_icon(PLUS_ICON_PATH, 14)}
+                            if creating_now {
+                                span { "Creating\u{2026}" }
+                            } else {
+                                span { "Create new identity" }
                             }
-                            crate::util::defer(move || {
-                                if let Ok(mut open) = is_active.try_write() {
-                                    *open = false;
+                        }
+                        button {
+                            "data-testid": "identity-switcher-import",
+                            r#type: "button",
+                            class: "inline-flex items-center gap-1.5 px-3 py-2 bg-surface hover:bg-surface-hover border border-border-hover text-text text-[13px] font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
+                            disabled: busy_identity.is_some() || creating_now,
+                            onclick: move |_| {
+                                if busy.try_peek().is_ok_and(|busy| busy.is_some())
+                                    || creating.try_peek().is_ok_and(|creating| *creating)
+                                {
+                                    return;
                                 }
-                                if let Ok(mut open) = import_modal_active.try_write() {
-                                    *open = true;
-                                }
-                            });
-                        },
-                        {line_icon(IMPORT_ICON_PATH, 14)}
-                        span { "Import identity" }
+                                crate::util::defer(move || {
+                                    if let Ok(mut open) = is_active.try_write() {
+                                        *open = false;
+                                    }
+                                    if let Ok(mut open) = import_modal_active.try_write() {
+                                        *open = true;
+                                    }
+                                });
+                            },
+                            {line_icon(IMPORT_ICON_PATH, 14)}
+                            span { "Import identity" }
+                        }
                     }
                     button {
                         "data-testid": "identity-switcher-close",
                         r#type: "button",
                         class: "px-4 py-2 rounded-lg text-sm font-semibold text-text-secondary hover:text-text hover:bg-surface transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
-                        disabled: busy_identity.is_some(),
+                        disabled: busy_identity.is_some() || creating_now,
                         onclick: move |_| on_close.call(()),
                         "Close"
                     }
