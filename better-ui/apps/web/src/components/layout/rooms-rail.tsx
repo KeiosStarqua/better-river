@@ -569,11 +569,14 @@ export function RoomsRail() {
               const active = pathname === `/room/${room.id}`
               const messages = store.messagesByRoom[room.id]
               const lastMessage = messages?.[messages.length - 1]
-              const snippet = lastMessage
-                ? lastMessage.kind === 'join'
-                  ? `${lastMessage.authorName} joined the room`
-                  : plainText(lastMessage.body) || room.description
-                : room.description
+              const fromSelf = lastMessage?.authorId === store.identity.id
+              const snippet = !lastMessage
+                ? room.description
+                : lastMessage.kind === 'join'
+                  ? `${fromSelf ? 'You' : lastMessage.authorName} joined`
+                  : plainText(lastMessage.body)
+                    ? `${fromSelf ? 'You' : lastMessage.authorName}: ${plainText(lastMessage.body)}`
+                    : room.description
               const roomIndex = store.rooms.findIndex((item) => item.id === room.id)
               return (
                 <SortableRoom
