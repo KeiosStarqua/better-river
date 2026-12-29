@@ -88,7 +88,8 @@ function ChatMessageItem({
   }
 
   const handleCopyLink = () => {
-    const link = `${window.location.origin}/room/${roomId}#${message.id}`
+    const base = `${window.location.origin}${window.location.pathname}`
+    const link = `${base}#/room/${roomId}#${message.id}`
     void copyToClipboard(link, 'Message link copied')
   }
 

@@ -45,8 +45,15 @@ export const Route = createRootRoute({
       },
     ],
     links: [
-      { rel: 'icon', type: 'image/svg+xml', href: '/river_logo.svg' },
-      { rel: 'apple-touch-icon', href: '/river_logo.svg' },
+      {
+        rel: 'icon',
+        type: 'image/svg+xml',
+        href: `${import.meta.env.BASE_URL}river_logo.svg`,
+      },
+      {
+        rel: 'apple-touch-icon',
+        href: `${import.meta.env.BASE_URL}river_logo.svg`,
+      },
       { rel: 'stylesheet', href: appCss },
     ],
   }),

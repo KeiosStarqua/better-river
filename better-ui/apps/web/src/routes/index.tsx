@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { HashIcon, PlusIcon, CompassIcon } from '@phosphor-icons/react'
 import { Button } from '@better-river/ui/components/button'
@@ -12,12 +12,21 @@ function HomePage() {
   const store = useAppStore()
   const navigate = useNavigate()
   const targetId = store.rooms[0]?.id ?? null
+  const inviteCode = useMemo(() => {
+    if (typeof window === 'undefined') return null
+    const params = new URLSearchParams(window.location.search)
+    return params.get('invitation') ?? params.get('code')
+  }, [])
 
   useEffect(() => {
+    if (inviteCode) {
+      navigate({ to: '/invites', replace: true })
+      return
+    }
     if (targetId) {
       navigate({ to: '/room/$roomId', params: { roomId: targetId }, replace: true })
     }
-  }, [targetId, navigate])
+  }, [inviteCode, targetId, navigate])
 
   if (targetId) {
     return (

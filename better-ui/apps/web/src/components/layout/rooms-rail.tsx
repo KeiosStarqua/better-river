@@ -224,7 +224,11 @@ export function RoomsRail() {
     >
       <header className="flex shrink-0 flex-col gap-2 border-b border-border px-3 pb-3 pt-3">
         <div className="flex items-center gap-2">
-          <img src="/river_logo.svg" alt="" className="h-7 w-7 shrink-0" />
+          <img
+            src={`${import.meta.env.BASE_URL}river_logo.svg`}
+            alt=""
+            className="h-7 w-7 shrink-0"
+          />
           <span className="min-w-0 flex-1 truncate text-[15px] font-black tracking-tight text-text">
             Better River
           </span>

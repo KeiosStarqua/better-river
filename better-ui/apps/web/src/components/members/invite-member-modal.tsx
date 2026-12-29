@@ -45,8 +45,8 @@ export function InviteMemberModal() {
       .createInvitation(room.id)
       .then((code) => {
         if (cancelled) return
-        const origin = window.location.origin
-        setInvite({ code, link: `${origin}/invites?invitation=${encodeURIComponent(code)}` })
+        const base = `${window.location.origin}${window.location.pathname}`
+        setInvite({ code, link: `${base}?invitation=${encodeURIComponent(code)}` })
       })
       .catch((err: unknown) => {
         if (cancelled) return

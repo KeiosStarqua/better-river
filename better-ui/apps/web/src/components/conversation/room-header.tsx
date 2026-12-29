@@ -40,7 +40,8 @@ export function RoomHeader({ room }: { room: Room }) {
   const isPrivate = room.privacy === 'private'
 
   const handleCopyLink = () => {
-    void copyToClipboard(`${window.location.origin}/room/${room.id}`, 'Room link copied')
+    const base = `${window.location.origin}${window.location.pathname}`
+    void copyToClipboard(`${base}#/room/${room.id}`, 'Room link copied')
   }
 
   return (
