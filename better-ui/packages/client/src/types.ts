@@ -1,5 +1,5 @@
 export type PrivacyMode = 'public' | 'private'
-export type AdmissionPolicy = 'invite_only' | 'open' | 'proof_of_work'
+export type AdmissionPolicy = 'invite_only' | 'open'
 export type SyncStatus = 'connected' | 'connecting' | 'disconnected' | 'error'
 export type MemberPresence = 'online' | 'away' | 'offline'
 

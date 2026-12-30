@@ -103,8 +103,6 @@ export function admissionLabel(admission: AdmissionPolicy): string {
       return 'Open'
     case 'invite_only':
       return 'Invite only'
-    case 'proof_of_work':
-      return 'Proof of work'
   }
 }
 

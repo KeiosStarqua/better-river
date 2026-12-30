@@ -1,4 +1,4 @@
-import { GlobeIcon, LockIcon, ShieldCheckIcon, TicketIcon, UsersIcon } from '@phosphor-icons/react'
+import { GlobeIcon, LockIcon, TicketIcon, UsersIcon } from '@phosphor-icons/react'
 import { Input } from '@better-river/ui/components/input'
 import { Label } from '@better-river/ui/components/label'
 import { Textarea } from '@better-river/ui/components/textarea'
@@ -65,7 +65,7 @@ const ADMISSION_OPTIONS: ChoiceOption<AdmissionPolicy>[] = [
   {
     value: 'open',
     label: 'Open',
-    description: 'Anyone can join without approval.',
+    description: 'Anyone can join by solving a proof-of-work puzzle.',
     icon: <UsersIcon size={14} aria-hidden="true" />,
   },
   {
@@ -73,12 +73,6 @@ const ADMISSION_OPTIONS: ChoiceOption<AdmissionPolicy>[] = [
     label: 'Invite only',
     description: 'People need an invite code from a member.',
     icon: <TicketIcon size={14} aria-hidden="true" />,
-  },
-  {
-    value: 'proof_of_work',
-    label: 'Proof of work',
-    description: 'New members complete a small proof of work to join.',
-    icon: <ShieldCheckIcon size={14} aria-hidden="true" />,
   },
 ]
 
@@ -188,13 +182,23 @@ export function RoomFormFields({
             name={`${idPrefix}-admission`}
             label="Who can join"
             value={values.admission}
-            columns={3}
+            columns={2}
             options={ADMISSION_OPTIONS.map((option) => ({
               ...option,
               testId: `${idPrefix}-admission-${option.value}`,
             }))}
             onChange={(admission) => onChange({ admission })}
           />
+          {values.privacy === 'public' && values.admission === 'open' ? (
+            <p
+              className="rounded-lg border border-border bg-surface/40 px-3 py-2 text-xs text-text-muted"
+              data-testid={`${idPrefix}-open-admission-warning`}
+            >
+              Anyone can join by solving a small proof-of-work puzzle. You
+              moderate them yourself (ban bad members); no moderator is set up
+              for you. Newcomers stay limited until a member sponsors them.
+            </p>
+          ) : null}
         </div>
 
         {values.privacy === 'public' && values.admission !== 'invite_only' ? (
