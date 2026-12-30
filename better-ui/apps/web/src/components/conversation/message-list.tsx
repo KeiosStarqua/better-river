@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { useRouterState } from '@tanstack/react-router'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ArrowDownIcon, ChatCircleIcon, SpinnerGapIcon } from '@phosphor-icons/react'
 import { EmptyState } from '@better-river/ui/components/arc/empty-state/empty-state'
@@ -108,6 +108,7 @@ export function MessageList({
     identity.isOwner || memberById.get(identityId)?.isDeputy,
   )
 
+  const navigate = useNavigate()
   const routeHash = useRouterState({ select: (state) => state.location.hash })
   const deepLinkId = messageIdFromHash(routeHash)
   const deepLinkTargetId =
@@ -371,7 +372,17 @@ export function MessageList({
       {!atBottom && messages.length > 0 && (
         <button
           type="button"
-          onClick={() => scrollToBottom('smooth')}
+          onClick={() => {
+            scrollToBottom('smooth')
+            if (deepLinkId) {
+              void navigate({
+                to: '/room/$roomId',
+                params: { roomId },
+                hash: '',
+                replace: true,
+              })
+            }
+          }}
           data-testid="jump-to-latest"
           className="absolute right-4 bottom-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-border bg-panel px-3 py-1.5 text-xs font-medium text-text shadow-md transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         >
