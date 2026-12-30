@@ -35,9 +35,19 @@ interface MessageListProps {
   members: Member[]
   onReply: (target: ReplyTarget) => void
   readOnly?: boolean
+  searchMatchIds?: ReadonlySet<string> | null
+  activeSearchId?: string | null
 }
 
-export function MessageList({ roomId, messages, members, onReply, readOnly }: MessageListProps) {
+export function MessageList({
+  roomId,
+  messages,
+  members,
+  onReply,
+  readOnly,
+  searchMatchIds,
+  activeSearchId,
+}: MessageListProps) {
   const {
     identity,
     rooms,
@@ -149,6 +159,11 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
     },
     [startHighlight],
   )
+
+  useEffect(() => {
+    if (!activeSearchId) return
+    jumpToMessage(activeSearchId)
+  }, [activeSearchId, jumpToMessage])
 
   useEffect(() => {
     const onJump = (event: Event) => {
@@ -278,7 +293,10 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
         sponsorMode={sponsorModeFor(sponsorCtx, message.authorId)}
         sponsorPhase={sponsorPhases?.[message.authorId]?.phase ?? null}
         actions={actions}
-        highlighted={highlightedId === message.id}
+        highlighted={
+          highlightedId === message.id || activeSearchId === message.id
+        }
+        searchMatch={searchMatchIds?.has(message.id) ?? false}
         onReply={onReply}
         onJumpToMessage={jumpToMessage}
         readOnly={readOnly}

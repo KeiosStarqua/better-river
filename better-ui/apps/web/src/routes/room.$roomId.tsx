@@ -1,10 +1,12 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { ConversationLoading } from '#/components/conversation/conversation-loading'
 import { MessageInput } from '#/components/conversation/message-input'
 import { MessageList } from '#/components/conversation/message-list'
+import { MessageSearchBar } from '#/components/conversation/message-search-bar'
 import { RoomHeader } from '#/components/conversation/room-header'
 import type { ReplyTarget } from '#/components/conversation/types'
+import { findSearchMatches } from '#/lib/message-search'
 import { useAppStore } from '#/lib/store'
 import type { Member } from '#/lib/types'
 
@@ -35,10 +37,77 @@ function RoomPage() {
     messagesByRoom,
     membersByRoom,
   } = store
+  const messages = messagesByRoom[roomId] ?? []
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchIndex, setSearchIndex] = useState(0)
+  const searchMatches = useMemo(
+    () => findSearchMatches(messages, searchQuery),
+    [messages, searchQuery],
+  )
+  const activeMatchIndex =
+    searchMatches.length > 0
+      ? Math.min(searchIndex, searchMatches.length - 1)
+      : 0
+  const activeSearchId =
+    searchOpen && searchMatches.length > 0
+      ? searchMatches[activeMatchIndex]
+      : null
+  const searchMatchIds = useMemo(
+    () => (searchOpen && searchMatches.length > 0 ? new Set(searchMatches) : null),
+    [searchOpen, searchMatches],
+  )
+
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false)
+    setSearchQuery('')
+    setSearchIndex(0)
+  }, [])
+  const toggleSearch = useCallback(() => {
+    if (searchOpen) {
+      setSearchOpen(false)
+      setSearchQuery('')
+      setSearchIndex(0)
+    } else {
+      setSearchOpen(true)
+    }
+  }, [searchOpen])
+  const stepSearchMatch = useCallback(
+    (delta: number) => {
+      if (searchMatches.length === 0) return
+      setSearchIndex(
+        (activeMatchIndex + delta + searchMatches.length) %
+          searchMatches.length,
+      )
+    },
+    [activeMatchIndex, searchMatches.length],
+  )
 
   useEffect(() => {
     selectRoom(roomId)
   }, [roomId, selectRoom])
+
+  useEffect(() => {
+    setSearchOpen(false)
+    setSearchQuery('')
+    setSearchIndex(0)
+  }, [roomId])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        !(event.ctrlKey || event.metaKey) ||
+        event.altKey ||
+        event.key.toLowerCase() !== 'f'
+      ) {
+        return
+      }
+      event.preventDefault()
+      setSearchOpen(true)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   const latestMessageId = messagesByRoom[roomId]?.at(-1)?.id ?? null
   useEffect(() => {
@@ -72,18 +141,37 @@ function RoomPage() {
     )
   }
 
-  const messages = messagesByRoom[roomId] ?? []
   const members = membersByRoom[roomId] ?? collectMembers(membersByRoom)
 
   return (
     <div key={room.id} className="flex h-full min-h-0 flex-col bg-panel">
       <div className="room-enter flex min-h-0 flex-1 flex-col">
-        <RoomHeader room={room} />
+        <RoomHeader
+          room={room}
+          searchOpen={searchOpen}
+          onToggleSearch={toggleSearch}
+        />
+        {searchOpen ? (
+          <MessageSearchBar
+            query={searchQuery}
+            onQueryChange={(next) => {
+              setSearchQuery(next)
+              setSearchIndex(0)
+            }}
+            matchCount={searchMatches.length}
+            activeIndex={activeMatchIndex}
+            onPrev={() => stepSearchMatch(-1)}
+            onNext={() => stepSearchMatch(1)}
+            onClose={closeSearch}
+          />
+        ) : null}
         <MessageList
           roomId={room.id}
           messages={messages}
           members={members}
           onReply={handleReply}
+          searchMatchIds={searchMatchIds}
+          activeSearchId={activeSearchId}
         />
         <MessageInput
           roomId={room.id}

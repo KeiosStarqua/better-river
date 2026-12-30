@@ -79,6 +79,7 @@ interface MessageItemProps {
   sponsorPhase: SponsorPhase | null
   actions: MessageActions
   highlighted: boolean
+  searchMatch?: boolean
   onReply: (target: ReplyTarget) => void
   onJumpToMessage: (messageId: string) => void
   readOnly?: boolean
@@ -149,6 +150,7 @@ function ChatMessageItem({
   sponsorPhase,
   actions,
   highlighted,
+  searchMatch = false,
   onReply,
   onJumpToMessage,
   readOnly = false,
@@ -268,6 +270,7 @@ function ChatMessageItem({
         'group relative flex touch-manipulation gap-3 px-3 transition-colors [-webkit-touch-callout:none] sm:px-4',
         grouped ? 'py-0.5' : 'pt-2 pb-0.5',
         isSelf ? 'bg-row-self hover:bg-row-self-hover' : 'hover:bg-row-hover',
+        searchMatch && 'bg-accent-soft/60 hover:bg-accent-soft',
         highlighted && 'ring-2 ring-link/70 ring-inset',
       )}
     >

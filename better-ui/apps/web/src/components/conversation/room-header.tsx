@@ -4,6 +4,7 @@ import {
   GlobeIcon,
   LinkIcon,
   LockIcon,
+  MagnifyingGlassIcon,
   PencilIcon,
   SignOutIcon,
   UserPlusIcon,
@@ -38,7 +39,15 @@ import { Markdown } from './markdown'
 const headerIconButtonClass =
   'inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50'
 
-export function RoomHeader({ room }: { room: Room }) {
+export function RoomHeader({
+  room,
+  searchOpen,
+  onToggleSearch,
+}: {
+  room: Room
+  searchOpen: boolean
+  onToggleSearch: () => void
+}) {
   const {
     membersPanelOpen,
     toggleMembersPanel,
@@ -132,6 +141,25 @@ export function RoomHeader({ room }: { room: Room }) {
 
       <div className="flex shrink-0 items-center gap-2">
         <div className="flex items-center gap-0.5">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              data-testid="room-search-button"
+              aria-label="Search messages"
+              aria-pressed={searchOpen}
+              onClick={onToggleSearch}
+              className={cn(
+                headerIconButtonClass,
+                searchOpen && 'bg-accent-soft text-link',
+              )}
+            >
+              <MagnifyingGlassIcon className="size-4" aria-hidden="true" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>Search messages</TooltipContent>
+        </Tooltip>
+
         <Tooltip>
           <TooltipTrigger asChild>
             <button
