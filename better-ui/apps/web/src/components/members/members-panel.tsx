@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
   ArrowLeftIcon,
@@ -21,7 +21,12 @@ import {
 import { Input } from '@better-river/ui/components/input'
 import { cn } from '@better-river/ui/lib/utils'
 import { compactNumber } from '#/lib/format'
-import { IMPERSONATION_WARNING_GLYPH, warningForMember } from '#/lib/confusable'
+import {
+  IMPERSONATION_WARNING_GLYPH,
+  impersonationWarnings,
+  type ImpersonationWarning,
+} from '#/lib/confusable'
+import type { AppStore } from '#/lib/store'
 import { useAppStore } from '#/lib/store'
 import { useLongPress } from '#/lib/use-long-press'
 import type { Member } from '#/lib/types'
@@ -33,6 +38,11 @@ const PRESENCE_RANK: Record<Member['presence'], number> = {
   offline: 2,
 }
 
+// Large public rooms can carry hundreds of members; reveal the list in idle
+// batches so opening a room does not mount every row in one frame.
+const MEMBER_INITIAL_ROWS = 12
+const MEMBER_BATCH_ROWS = 16
+
 function sortMembers(members: Member[]): Member[] {
   return [...members].sort((a, b) => {
     if (a.isOwner !== b.isOwner) return a.isOwner ? -1 : 1
@@ -42,12 +52,28 @@ function sortMembers(members: Member[]): Member[] {
   })
 }
 
-function MemberRow({ member, allMembers }: { member: Member; allMembers: Member[] }) {
-  const store = useAppStore()
+interface MemberActions {
+  updateUi: AppStore['updateUi']
+  sponsorNewcomer: AppStore['sponsorNewcomer']
+  selectDm: AppStore['selectDm']
+  setMobileView: AppStore['setMobileView']
+}
+
+const MemberRow = memo(function MemberRow({
+  member,
+  isSelf: isSelfProp,
+  warning,
+  actions,
+}: {
+  member: Member
+  isSelf: boolean
+  warning: ImpersonationWarning | null
+  actions: MemberActions
+}) {
   const [menuOpen, setMenuOpen] = useState(false)
-  const isSelf = member.isSelf || member.id === store.identity.id
+  const { updateUi, sponsorNewcomer, selectDm, setMobileView } = actions
+  const isSelf = member.isSelf || isSelfProp
   const isBanned = Boolean(member.isBanned)
-  const warning = warningForMember(member, allMembers)
   const longPress = useLongPress({ onLongPress: () => setMenuOpen(true) })
 
   return (
@@ -56,7 +82,7 @@ function MemberRow({ member, allMembers }: { member: Member; allMembers: Member[
         type="button"
         data-testid={`member-item-${member.id}`}
         {...longPress}
-        onClick={() => store.updateUi({ memberInfoId: member.id })}
+        onClick={() => updateUi({ memberInfoId: member.id })}
         className={cn(
           'flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors [-webkit-touch-callout:none] hover:bg-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
           isBanned && 'opacity-60',
@@ -128,7 +154,7 @@ function MemberRow({ member, allMembers }: { member: Member; allMembers: Member[
       {!isSelf && !isBanned && member.isNewcomer ? (
         <button
           type="button"
-          onClick={() => void store.sponsorNewcomer(member.id)}
+          onClick={() => void sponsorNewcomer(member.id)}
           className="inline-flex h-7 shrink-0 items-center rounded-lg border border-border px-2 text-[12px] font-medium text-text transition hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           data-testid={`member-sponsor-${member.id}`}
           title={`Sponsor ${member.displayName} as a full member`}
@@ -136,48 +162,50 @@ function MemberRow({ member, allMembers }: { member: Member; allMembers: Member[
           Sponsor
         </button>
       ) : null}
-      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-        <DropdownMenuTrigger asChild>
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute right-2 top-1/2 size-px -translate-y-1/2"
-          />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-48">
-          <DropdownMenuItem
-            data-testid={`member-menu-view-${member.id}`}
-            onSelect={() => store.updateUi({ memberInfoId: member.id })}
-          >
-            <InfoIcon className="size-4" aria-hidden="true" />
-            View profile
-          </DropdownMenuItem>
-          {!isSelf && !isBanned ? (
-            <DropdownMenuItem asChild>
-              <Link
-                to="/dm/$memberId"
-                params={{ memberId: member.id }}
-                onClick={() => {
-                  store.selectDm(member.id)
-                  store.setMobileView('chat')
-                }}
-                data-testid={`member-menu-message-${member.id}`}
-              >
-                <ChatCircleIcon className="size-4" aria-hidden="true" />
-                Message
-              </Link>
-            </DropdownMenuItem>
-          ) : null}
-          {!isSelf && !isBanned && member.isNewcomer ? (
+      {menuOpen ? (
+        <DropdownMenu open onOpenChange={setMenuOpen}>
+          <DropdownMenuTrigger asChild>
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute right-2 top-1/2 size-px -translate-y-1/2"
+            />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
             <DropdownMenuItem
-              data-testid={`member-menu-sponsor-${member.id}`}
-              onSelect={() => void store.sponsorNewcomer(member.id)}
+              data-testid={`member-menu-view-${member.id}`}
+              onSelect={() => updateUi({ memberInfoId: member.id })}
             >
-              <UserPlusIcon className="size-4" aria-hidden="true" />
-              Sponsor
+              <InfoIcon className="size-4" aria-hidden="true" />
+              View profile
             </DropdownMenuItem>
-          ) : null}
-        </DropdownMenuContent>
-      </DropdownMenu>
+            {!isSelf && !isBanned ? (
+              <DropdownMenuItem asChild>
+                <Link
+                  to="/dm/$memberId"
+                  params={{ memberId: member.id }}
+                  onClick={() => {
+                    selectDm(member.id)
+                    setMobileView('chat')
+                  }}
+                  data-testid={`member-menu-message-${member.id}`}
+                >
+                  <ChatCircleIcon className="size-4" aria-hidden="true" />
+                  Message
+                </Link>
+              </DropdownMenuItem>
+            ) : null}
+            {!isSelf && !isBanned && member.isNewcomer ? (
+              <DropdownMenuItem
+                data-testid={`member-menu-sponsor-${member.id}`}
+                onSelect={() => void sponsorNewcomer(member.id)}
+              >
+                <UserPlusIcon className="size-4" aria-hidden="true" />
+                Sponsor
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
       {!isSelf && !isBanned ? (
         <Link
           to="/dm/$memberId"
@@ -185,8 +213,8 @@ function MemberRow({ member, allMembers }: { member: Member; allMembers: Member[
           aria-label={`Message ${member.displayName}`}
           data-testid={`member-message-${member.id}`}
           onClick={() => {
-            store.selectDm(member.id)
-            store.setMobileView('chat')
+            selectDm(member.id)
+            setMobileView('chat')
           }}
           className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-text-muted opacity-100 transition hover:bg-surface hover:text-text focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
         >
@@ -195,13 +223,50 @@ function MemberRow({ member, allMembers }: { member: Member; allMembers: Member[
       ) : null}
     </div>
   )
-}
+})
 
-function MemberRows({ members, allMembers }: { members: Member[]; allMembers: Member[] }) {
+function MemberRows({
+  members,
+  warnings,
+  selfId,
+  actions,
+}: {
+  members: Member[]
+  warnings: Map<string, ImpersonationWarning>
+  selfId: string
+  actions: MemberActions
+}) {
+  const [limit, setLimit] = useState(MEMBER_INITIAL_ROWS)
+  const hidden = members.length - Math.min(members.length, limit)
+  useEffect(() => {
+    if (hidden <= 0) return
+    let cancelled = false
+    const grow = () => {
+      if (!cancelled) setLimit((current) => current + MEMBER_BATCH_ROWS)
+    }
+    let cancel: () => void
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(grow, { timeout: 120 })
+      cancel = () => window.cancelIdleCallback(id)
+    } else {
+      const id = window.setTimeout(grow, 16)
+      cancel = () => window.clearTimeout(id)
+    }
+    return () => {
+      cancelled = true
+      cancel()
+    }
+  }, [hidden])
   return (
     <div className="space-y-0.5">
-      {members.map((member) => (
-        <MemberRow key={member.id} member={member} allMembers={allMembers} />
+      {members.slice(0, limit).map((member) => (
+        <MemberRow
+          key={member.id}
+          member={member}
+          isSelf={member.id === selfId}
+          warning={warnings.get(member.id) ?? null}
+          actions={actions}
+        />
       ))}
     </div>
   )
@@ -226,16 +291,39 @@ export function MembersPanel() {
 
   const roomMembers = activeRoom ? (store.membersByRoom[activeRoom.id] ?? []) : []
   const normalizedQuery = query.trim().toLowerCase()
-  const filtered = normalizedQuery
-    ? roomMembers.filter(
-        (member) =>
-          member.displayName.toLowerCase().includes(normalizedQuery) ||
-          member.shortHandle.toLowerCase().includes(normalizedQuery) ||
-          (member.nickname?.toLowerCase().includes(normalizedQuery) ?? false),
-      )
-    : roomMembers
-  const activeMembers = sortMembers(filtered.filter((member) => !member.isBanned))
-  const bannedMembers = sortMembers(filtered.filter((member) => member.isBanned))
+  const filtered = useMemo(
+    () =>
+      normalizedQuery
+        ? roomMembers.filter(
+            (member) =>
+              member.displayName.toLowerCase().includes(normalizedQuery) ||
+              member.shortHandle.toLowerCase().includes(normalizedQuery) ||
+              (member.nickname?.toLowerCase().includes(normalizedQuery) ?? false),
+          )
+        : roomMembers,
+    [roomMembers, normalizedQuery],
+  )
+  const activeMembers = useMemo(
+    () => sortMembers(filtered.filter((member) => !member.isBanned)),
+    [filtered],
+  )
+  const bannedMembers = useMemo(
+    () => sortMembers(filtered.filter((member) => member.isBanned)),
+    [filtered],
+  )
+  const warnings = useMemo(() => impersonationWarnings(roomMembers), [roomMembers])
+  const selfId = store.identity.id
+  const {
+    updateUi,
+    sponsorNewcomer,
+    selectDm,
+    setMobileView,
+  } = store
+  const actions = useMemo<MemberActions>(
+    () => ({ updateUi, sponsorNewcomer, selectDm, setMobileView }),
+    [updateUi, sponsorNewcomer, selectDm, setMobileView],
+  )
+  const rowsKey = `${activeRoom?.id ?? ''}:${normalizedQuery}`
 
   const closePanel = () => {
     store.setMembersPanelOpen(false)
@@ -313,10 +401,13 @@ export function MembersPanel() {
                 </p>
               ) : (
                 <MemberRows
+                  key={`dm-${rowsKey}`}
                   members={sortMembers(
                     roomMembers.filter((member) => !member.isBanned),
                   )}
-                  allMembers={roomMembers}
+                  warnings={warnings}
+                  selfId={selfId}
+                  actions={actions}
                 />
               )}
             </section>
@@ -416,14 +507,26 @@ export function MembersPanel() {
         ) : (
           <>
             {activeMembers.length > 0 ? (
-              <MemberRows members={activeMembers} allMembers={roomMembers} />
+              <MemberRows
+                key={`active-${rowsKey}`}
+                members={activeMembers}
+                warnings={warnings}
+                selfId={selfId}
+                actions={actions}
+              />
             ) : null}
             {bannedMembers.length > 0 ? (
               <section aria-label="Banned members" className="mt-3">
                 <h3 className="px-2 pb-1 text-xs font-semibold uppercase tracking-wide text-text-muted">
                   Banned ({bannedMembers.length})
                 </h3>
-                <MemberRows members={bannedMembers} allMembers={roomMembers} />
+                <MemberRows
+                  key={`banned-${rowsKey}`}
+                  members={bannedMembers}
+                  warnings={warnings}
+                  selfId={selfId}
+                  actions={actions}
+                />
               </section>
             ) : null}
           </>

@@ -1,3 +1,29 @@
 @import "@better-river/ui/styles/globals.css";
 @plugin "@tailwindcss/typography";
 @source "../../../packages/ui/src";
+
+/* Room / DM switch entrance: a quick settle that covers progressive message
+ * rendering without delaying interaction (Operate mode: fast and restrained). */
+@keyframes room-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+}
+
+.room-enter {
+  animation: room-enter 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+  .room-enter {
+    animation: room-enter-fade 140ms ease-out;
+  }
+
+  @keyframes room-enter-fade {
+    from {
+      opacity: 0.4;
+    }
+  }
+}

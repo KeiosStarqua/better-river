@@ -33,11 +33,9 @@ export function useLongPress({
   const disabledRef = useRef(disabled)
   const delayRef = useRef(delay)
 
-  useEffect(() => {
-    callback.current = onLongPress
-    disabledRef.current = disabled
-    delayRef.current = delay
-  })
+  callback.current = onLongPress
+  disabledRef.current = disabled
+  delayRef.current = delay
 
   useEffect(
     () => () => {

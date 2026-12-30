@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import {
@@ -24,8 +24,11 @@ import {
   DropdownMenuTrigger,
 } from '@better-river/ui/components/dropdown-menu'
 import { avatarStyle, formatDateTime, formatTime, initials } from '#/lib/format'
-import { useAppStore } from '#/lib/store'
-import { IMPERSONATION_WARNING_GLYPH, warningForMember } from '#/lib/confusable'
+import type { AppStore } from '#/lib/store'
+import {
+  IMPERSONATION_WARNING_GLYPH,
+  type ImpersonationWarning,
+} from '#/lib/confusable'
 import { useMessageTranslation } from '#/lib/translation'
 import { useLongPress } from '#/lib/use-long-press'
 import type { Member, Message } from '#/lib/types'
@@ -39,13 +42,31 @@ import { MobileMessageSheet } from './mobile-message-sheet'
 const toolbarButtonClass =
   'inline-flex size-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-surface-hover hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50'
 
+export interface MessageActions {
+  updateUi: AppStore['updateUi']
+  toggleReaction: AppStore['toggleReaction']
+  editMessage: AppStore['editMessage']
+  deleteMessage: AppStore['deleteMessage']
+  retryMessage: AppStore['retryMessage']
+  discardFailedMessage: AppStore['discardFailedMessage']
+  returnFailedToDraft: AppStore['returnFailedToDraft']
+  banMember: AppStore['banMember']
+  selectDm: AppStore['selectDm']
+  setMobileView: AppStore['setMobileView']
+}
+
 interface MessageItemProps {
   roomId: string
   message: Message
   grouped: boolean
   groupKey: string
   isSelf: boolean
+  identityId: string
   members: Member[]
+  author?: Member
+  authorWarning: ImpersonationWarning | null
+  canModerate: boolean
+  actions: MessageActions
   highlighted: boolean
   onReply: (target: ReplyTarget) => void
   onJumpToMessage: (messageId: string) => void
@@ -95,12 +116,12 @@ export function JoinNotice({ messages }: { messages: Message[] }) {
   )
 }
 
-export function MessageItem(props: MessageItemProps) {
+export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
   if (props.message.kind !== 'message') {
     return <SystemNotice message={props.message} />
   }
   return <ChatMessageItem {...props} />
-}
+})
 
 function ChatMessageItem({
   roomId,
@@ -108,31 +129,45 @@ function ChatMessageItem({
   grouped,
   groupKey,
   isSelf,
+  identityId,
   members,
+  author,
+  authorWarning: authorWarningProp,
+  canModerate,
+  actions,
   highlighted,
   onReply,
   onJumpToMessage,
   readOnly = false,
 }: MessageItemProps) {
-  const store = useAppStore()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(message.body)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [avatarOpen, setAvatarOpen] = useState(false)
+  const [reactOpen, setReactOpen] = useState(false)
   const translation = useMessageTranslation(message.body, isSelf)
   const displayText =
     translation.enabled && translation.translated && !translation.showOriginal
       ? translation.translated
       : message.body
-  const author = members.find((member) => member.id === message.authorId)
-  const authorWarning = author && !isSelf ? warningForMember(author, members) : null
-  const selfMember = members.find((member) => member.id === store.identity.id)
-  const canModerate = Boolean(store.identity.isOwner || selfMember?.isDeputy)
+  const authorWarning = !isSelf ? authorWarningProp : null
   const canBanNewcomer =
     !readOnly && !isSelf && Boolean(author?.isNewcomer) && canModerate
   const isPending = message.state === 'sending' || message.state === 'failed'
 
-  const { toggleReaction, retryMessage, updateUi } = store
+  const {
+    toggleReaction,
+    editMessage,
+    retryMessage,
+    discardFailedMessage,
+    returnFailedToDraft,
+    deleteMessage,
+    banMember,
+    selectDm,
+    setMobileView,
+    updateUi,
+  } = actions
 
   const longPress = useLongPress({
     disabled: readOnly || editing || isPending,
@@ -162,14 +197,14 @@ function ChatMessageItem({
 
   const handleDelete = () => {
     if (!window.confirm('Delete this message?')) return
-    void store.deleteMessage(roomId, message.id).then((ok) => {
+    void deleteMessage(roomId, message.id).then((ok) => {
       if (ok) toast.success('Message deleted')
     })
   }
 
   const handleBanNewcomer = () => {
     if (!author) return
-    void store.banMember(author.id).then((ok) => {
+    void banMember(author.id).then((ok) => {
       if (ok) toast.success(`Banned ${author.displayName}`)
     })
   }
@@ -182,7 +217,7 @@ function ChatMessageItem({
   const saveEdit = async () => {
     const text = draft.trim()
     if (!text) return
-    const ok = await store.editMessage(roomId, message.id, text)
+    const ok = await editMessage(roomId, message.id, text)
     if (ok) setEditing(false)
   }
 
@@ -233,44 +268,66 @@ function ChatMessageItem({
           </time>
         </div>
       ) : author ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              data-testid={`message-avatar-${message.id}`}
-              aria-label={`Actions for ${message.authorName}`}
-              className="mt-0.5 flex size-9 shrink-0 cursor-pointer select-none items-center justify-center rounded-full text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-              style={avatarStyle(message.authorHue)}
-            >
-              {initials(message.authorName)}
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-44">
-            <DropdownMenuItem
-              data-testid={`message-avatar-profile-${message.id}`}
-              onSelect={() => updateUi({ memberInfoId: author.id })}
-            >
-              <InfoIcon className="size-4" aria-hidden="true" />
-              View profile
-            </DropdownMenuItem>
-            {!isSelf && !author.isBanned && author.id !== store.identity.id ? (
-              <DropdownMenuItem asChild>
-                <Link
-                  to="/dm/$memberId"
-                  params={{ memberId: author.id }}
-                  data-testid={`message-avatar-message-${message.id}`}
-                  onClick={() => {
-                    store.selectDm(author.id)
-                    store.setMobileView('chat')
-                  }}
-                >
-                  <ChatCircleIcon className="size-4" aria-hidden="true" />
-                  Message
-                </Link>
+        avatarOpen ? (
+          <DropdownMenu
+            open
+            onOpenChange={(next) => {
+              if (!next) setAvatarOpen(false)
+            }}
+          >
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                data-testid={`message-avatar-${message.id}`}
+                aria-label={`Actions for ${message.authorName}`}
+                aria-haspopup="menu"
+                aria-expanded
+                className="mt-0.5 flex size-9 shrink-0 cursor-pointer select-none items-center justify-center rounded-full text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                style={avatarStyle(message.authorHue)}
+              >
+                {initials(message.authorName)}
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-44">
+              <DropdownMenuItem
+                data-testid={`message-avatar-profile-${message.id}`}
+                onSelect={() => updateUi({ memberInfoId: author.id })}
+              >
+                <InfoIcon className="size-4" aria-hidden="true" />
+                View profile
               </DropdownMenuItem>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
+              {!isSelf && !author.isBanned && author.id !== identityId ? (
+                <DropdownMenuItem asChild>
+                  <Link
+                    to="/dm/$memberId"
+                    params={{ memberId: author.id }}
+                    data-testid={`message-avatar-message-${message.id}`}
+                    onClick={() => {
+                      selectDm(author.id)
+                      setMobileView('chat')
+                    }}
+                  >
+                    <ChatCircleIcon className="size-4" aria-hidden="true" />
+                    Message
+                  </Link>
+                </DropdownMenuItem>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setAvatarOpen(true)}
+            data-testid={`message-avatar-${message.id}`}
+            aria-label={`Actions for ${message.authorName}`}
+            aria-haspopup="menu"
+            aria-expanded={false}
+            className="mt-0.5 flex size-9 shrink-0 cursor-pointer select-none items-center justify-center rounded-full text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            style={avatarStyle(message.authorHue)}
+          >
+            {initials(message.authorName)}
+          </button>
+        )
       ) : (
         <div
           aria-hidden="true"
@@ -404,7 +461,7 @@ function ChatMessageItem({
             <button
               type="button"
               data-testid={`message-edit-draft-${message.id}`}
-              onClick={() => void store.returnFailedToDraft(roomId, message.id)}
+              onClick={() => void returnFailedToDraft(roomId, message.id)}
               className="font-medium underline underline-offset-2 hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             >
               Edit as draft
@@ -412,7 +469,7 @@ function ChatMessageItem({
             <button
               type="button"
               data-testid={`message-discard-${message.id}`}
-              onClick={() => void store.discardFailedMessage(roomId, message.id)}
+              onClick={() => void discardFailedMessage(roomId, message.id)}
               className="font-medium underline underline-offset-2 hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             >
               Discard
@@ -479,21 +536,37 @@ function ChatMessageItem({
           (readOnly || isPending) && 'hidden',
         )}
       >
-        <EmojiPicker
-          side="top"
-          align="end"
-          onSelect={(emoji) => toggleReaction(roomId, message.id, emoji)}
-          trigger={
-            <button
-              type="button"
-              data-testid={`message-react-${message.id}`}
-              aria-label="React to message"
-              className={toolbarButtonClass}
-            >
-              <SmileyStickerIcon className="size-4" aria-hidden="true" />
-            </button>
-          }
-        />
+        {reactOpen ? (
+          <EmojiPicker
+            open
+            onOpenChange={setReactOpen}
+            side="top"
+            align="end"
+            onSelect={(emoji) => toggleReaction(roomId, message.id, emoji)}
+            trigger={
+              <button
+                type="button"
+                data-testid={`message-react-${message.id}`}
+                aria-label="React to message"
+                className={toolbarButtonClass}
+              >
+                <SmileyStickerIcon className="size-4" aria-hidden="true" />
+              </button>
+            }
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setReactOpen(true)}
+            data-testid={`message-react-${message.id}`}
+            aria-label="React to message"
+            aria-haspopup="dialog"
+            aria-expanded={false}
+            className={toolbarButtonClass}
+          >
+            <SmileyStickerIcon className="size-4" aria-hidden="true" />
+          </button>
+        )}
         <button
           type="button"
           data-testid={`message-reply-${message.id}`}
@@ -512,12 +585,15 @@ function ChatMessageItem({
         >
           <CopyIcon className="size-4" aria-hidden="true" />
         </button>
-        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+        {menuOpen ? (
+        <DropdownMenu open onOpenChange={(next) => setMenuOpen(next)}>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
               data-testid={`message-more-${message.id}`}
               aria-label="More message actions"
+              aria-haspopup="menu"
+              aria-expanded
               className={toolbarButtonClass}
             >
               <DotsThreeIcon className="size-4" weight="bold" aria-hidden="true" />
@@ -556,6 +632,19 @@ function ChatMessageItem({
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setMenuOpen(true)}
+            data-testid={`message-more-${message.id}`}
+            aria-label="More message actions"
+            aria-haspopup="menu"
+            aria-expanded={false}
+            className={toolbarButtonClass}
+          >
+            <DotsThreeIcon className="size-4" weight="bold" aria-hidden="true" />
+          </button>
+        )}
       </div>
     </div>
   )

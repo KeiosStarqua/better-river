@@ -41,10 +41,24 @@ interface EmojiPickerProps {
   trigger: ReactElement
   align?: 'start' | 'center' | 'end'
   side?: 'top' | 'bottom' | 'left' | 'right'
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }
 
-export function EmojiPicker({ onSelect, trigger, align = 'start', side = 'top' }: EmojiPickerProps) {
-  const [open, setOpen] = useState(false)
+export function EmojiPicker({
+  onSelect,
+  trigger,
+  align = 'start',
+  side = 'top',
+  open: controlledOpen,
+  onOpenChange,
+}: EmojiPickerProps) {
+  const [internalOpen, setInternalOpen] = useState(false)
+  const open = controlledOpen ?? internalOpen
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setInternalOpen(next)
+    onOpenChange?.(next)
+  }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>

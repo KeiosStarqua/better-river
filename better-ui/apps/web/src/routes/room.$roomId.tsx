@@ -1,10 +1,11 @@
-import { useEffect } from 'react'
+import { useCallback, useEffect } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { ArrowLeftIcon, HashIcon } from '@phosphor-icons/react'
 import { ConversationLoading } from '#/components/conversation/conversation-loading'
 import { MessageInput } from '#/components/conversation/message-input'
 import { MessageList } from '#/components/conversation/message-list'
 import { RoomHeader } from '#/components/conversation/room-header'
+import type { ReplyTarget } from '#/components/conversation/types'
 import { useAppStore } from '#/lib/store'
 import type { Member } from '#/lib/types'
 
@@ -71,6 +72,13 @@ function RoomPage() {
     }
   }, [roomId, latestMessageId, markRoomRead])
 
+  const handleReply = useCallback(
+    (target: ReplyTarget) => {
+      setDraftReply(roomId, target)
+    },
+    [roomId, setDraftReply],
+  )
+
   const room = rooms.find((item) => item.id === roomId)
   if (!room) {
     if (!loaded) return <ConversationLoading variant="room" label="Loading room…" />
@@ -81,19 +89,21 @@ function RoomPage() {
   const members = membersByRoom[roomId] ?? collectMembers(membersByRoom)
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-panel">
-      <RoomHeader room={room} />
-      <MessageList
-        roomId={room.id}
-        messages={messages}
-        members={members}
-        onReply={(target) => setDraftReply(room.id, target)}
-      />
-      <MessageInput
-        roomId={room.id}
-        members={members}
-        placeholder={`Message ${room.name}`}
-      />
+    <div key={room.id} className="flex h-full min-h-0 flex-col bg-panel">
+      <div className="room-enter flex min-h-0 flex-1 flex-col">
+        <RoomHeader room={room} />
+        <MessageList
+          roomId={room.id}
+          messages={messages}
+          members={members}
+          onReply={handleReply}
+        />
+        <MessageInput
+          roomId={room.id}
+          members={members}
+          placeholder={`Message ${room.name}`}
+        />
+      </div>
     </div>
   )
 }

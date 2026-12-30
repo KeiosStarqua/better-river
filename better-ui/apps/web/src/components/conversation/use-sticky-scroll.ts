@@ -31,10 +31,12 @@ export function useStickyScroll(
     const el = scrollRef.current
     if (!el) return
     let shouldPin = false
+    let reset = false
     if (prevKeyRef.current !== resetKey) {
       prevKeyRef.current = resetKey
       prevCountRef.current = messageCount
       shouldPin = true
+      reset = true
     } else if (messageCount !== prevCountRef.current) {
       const grew = messageCount > prevCountRef.current
       prevCountRef.current = messageCount
@@ -53,11 +55,24 @@ export function useStickyScroll(
       return
     }
     if (!shouldPin) return
-    scrollToBottom('auto')
-    // Layout, web fonts and hydration can settle after the first effect pass.
-    const frame = requestAnimationFrame(() => scrollToBottom('auto'))
+    // A freshly opened room is bottom-aligned by CSS while its tail fits the
+    // viewport; wait for the switch paint before forcing a layout read.
+    if (!reset) {
+      scrollToBottom('auto')
+      const frame = requestAnimationFrame(() => scrollToBottom('auto'))
+      const timer = window.setTimeout(() => scrollToBottom('auto'), 120)
+      return () => {
+        cancelAnimationFrame(frame)
+        window.clearTimeout(timer)
+      }
+    }
+    let frame = 0
+    const firstFrame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => scrollToBottom('auto'))
+    })
     const timer = window.setTimeout(() => scrollToBottom('auto'), 120)
     return () => {
+      cancelAnimationFrame(firstFrame)
       cancelAnimationFrame(frame)
       window.clearTimeout(timer)
     }

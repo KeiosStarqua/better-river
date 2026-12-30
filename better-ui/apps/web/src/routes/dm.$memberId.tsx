@@ -116,25 +116,27 @@ function DmPage() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-panel">
-      <DmHeader member={member} backRoomId={backRoomId} />
-      <DmMessageList
-        member={member}
-        messages={messages}
-        identityId={identity.id}
-      />
-      <div className="shrink-0 border-t border-border bg-panel px-3 py-3 sm:px-4">
-        <p
-          data-testid="dm-encryption-note"
-          className="mb-2 flex items-center justify-center gap-1.5 text-center text-[12px] text-text-muted"
-        >
-          <LockIcon className="size-3 shrink-0" aria-hidden="true" />
-          <span>
-            Messages are end-to-end encrypted. Only you and {member.displayName} can read
-            them.
-          </span>
-        </p>
-        <DmComposer memberId={member.id} memberName={member.displayName} />
+    <div key={member.id} className="flex h-full min-h-0 flex-col bg-panel">
+      <div className="room-enter flex min-h-0 flex-1 flex-col">
+        <DmHeader member={member} backRoomId={backRoomId} />
+        <DmMessageList
+          member={member}
+          messages={messages}
+          identityId={identity.id}
+        />
+        <div className="shrink-0 border-t border-border bg-panel px-3 py-3 sm:px-4">
+          <p
+            data-testid="dm-encryption-note"
+            className="mb-2 flex items-center justify-center gap-1.5 text-center text-[12px] text-text-muted"
+          >
+            <LockIcon className="size-3 shrink-0" aria-hidden="true" />
+            <span>
+              Messages are end-to-end encrypted. Only you and {member.displayName} can read
+              them.
+            </span>
+          </p>
+          <DmComposer memberId={member.id} memberName={member.displayName} />
+        </div>
       </div>
     </div>
   )

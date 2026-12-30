@@ -1,8 +1,17 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { useRouterState } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ArrowDownIcon, ChatCircleIcon } from '@phosphor-icons/react'
 import { EmptyState } from '@better-river/ui/components/arc/empty-state/empty-state'
+import { impersonationWarnings } from '#/lib/confusable'
 import { dayKey } from '#/lib/format'
 import { messageIdFromHash } from '#/lib/message-link'
 import { useAppStore } from '#/lib/store'
@@ -13,6 +22,11 @@ import type { ReplyTarget } from './types'
 import { useStickyScroll } from './use-sticky-scroll'
 
 const GROUP_WINDOW_MS = 5 * 60_000
+// Render the latest viewport-sized tail first, then reveal older messages in
+// idle batches so switching rooms never blocks a frame on a long history.
+const INITIAL_RENDER_MESSAGES = 14
+const RENDER_BATCH_MESSAGES = 8
+const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
 
 interface MessageListProps {
   roomId: string
@@ -23,7 +37,55 @@ interface MessageListProps {
 }
 
 export function MessageList({ roomId, messages, members, onReply, readOnly }: MessageListProps) {
-  const { identity } = useAppStore()
+  const {
+    identity,
+    updateUi,
+    toggleReaction,
+    editMessage,
+    deleteMessage,
+    retryMessage,
+    discardFailedMessage,
+    returnFailedToDraft,
+    banMember,
+    selectDm,
+    setMobileView,
+  } = useAppStore()
+  const identityId = identity.id
+  const actions = useMemo(
+    () => ({
+      updateUi,
+      toggleReaction,
+      editMessage,
+      deleteMessage,
+      retryMessage,
+      discardFailedMessage,
+      returnFailedToDraft,
+      banMember,
+      selectDm,
+      setMobileView,
+    }),
+    [
+      updateUi,
+      toggleReaction,
+      editMessage,
+      deleteMessage,
+      retryMessage,
+      discardFailedMessage,
+      returnFailedToDraft,
+      banMember,
+      selectDm,
+      setMobileView,
+    ],
+  )
+  const memberById = useMemo(
+    () => new Map(members.map((member) => [member.id, member])),
+    [members],
+  )
+  const warnings = useMemo(() => impersonationWarnings(members), [members])
+  const canModerate = Boolean(
+    identity.isOwner || memberById.get(identityId)?.isDeputy,
+  )
+
   const routeHash = useRouterState({ select: (state) => state.location.hash })
   const deepLinkId = messageIdFromHash(routeHash)
   const deepLinkTargetId =
@@ -31,7 +93,7 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
       ? deepLinkId
       : null
   const lastMessage = messages[messages.length - 1]
-  const lastFromSelf = lastMessage?.authorId === identity.id
+  const lastFromSelf = lastMessage?.authorId === identityId
   const { scrollRef, atBottom, handleScroll, scrollToBottom } = useStickyScroll(
     roomId,
     messages.length,
@@ -39,15 +101,19 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
     deepLinkTargetId,
   )
   const [highlightedId, setHighlightedId] = useState<string | null>(null)
+  const [hiddenCount, setHiddenCount] = useState(() =>
+    deepLinkTargetId ? 0 : Math.max(0, messages.length - INITIAL_RENDER_MESSAGES),
+  )
   const highlightTimer = useRef<number | null>(null)
   const highlightedDeepLink = useRef<string | null>(null)
+  const pendingJumpRef = useRef<string | null>(null)
+  const prependHeightRef = useRef<number | null>(null)
+  const hiddenCountRef = useRef(hiddenCount)
+  hiddenCountRef.current = hiddenCount
 
-  const jumpToMessage = useCallback((messageId: string) => {
+  const startHighlight = useCallback((messageId: string) => {
     const target = document.getElementById(messageId)
-    if (!target) {
-      toast('Quoted message is not in this room anymore')
-      return
-    }
+    if (!target) return false
     target.scrollIntoView({ behavior: 'smooth', block: 'center' })
     setHighlightedId(messageId)
     if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current)
@@ -55,13 +121,29 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
       setHighlightedId(null)
       highlightTimer.current = null
     }, 1600)
+    return true
   }, [])
+
+  const jumpToMessage = useCallback(
+    (messageId: string) => {
+      if (startHighlight(messageId)) return
+      if (hiddenCountRef.current > 0) {
+        pendingJumpRef.current = messageId
+        prependHeightRef.current = null
+        setHiddenCount(0)
+        return
+      }
+      toast('Quoted message is not in this room anymore')
+    },
+    [startHighlight],
+  )
 
   useEffect(() => {
     if (!deepLinkTargetId) return
     const key = `${roomId}:${deepLinkTargetId}`
     if (highlightedDeepLink.current === key) return
     highlightedDeepLink.current = key
+    setHiddenCount(0)
     setHighlightedId(deepLinkTargetId)
     if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current)
     highlightTimer.current = window.setTimeout(() => {
@@ -70,6 +152,51 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
     }, 1600)
   }, [roomId, deepLinkTargetId])
 
+  useEffect(() => {
+    if (hiddenCount <= 0) return
+    let cancelled = false
+    const reveal = () => {
+      if (cancelled) return
+      const el = scrollRef.current
+      prependHeightRef.current = el ? el.scrollHeight : null
+      setHiddenCount((count) => Math.max(0, count - RENDER_BATCH_MESSAGES))
+    }
+    let cancel: () => void
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(reveal, { timeout: 120 })
+      cancel = () => window.cancelIdleCallback(id)
+    } else {
+      const id = window.setTimeout(reveal, 16)
+      cancel = () => window.clearTimeout(id)
+    }
+    return () => {
+      cancelled = true
+      cancel()
+    }
+  }, [hiddenCount, scrollRef])
+
+  useIsoLayoutEffect(() => {
+    const previousHeight = prependHeightRef.current
+    prependHeightRef.current = null
+    const el = scrollRef.current
+    if (!el || previousHeight === null || pendingJumpRef.current) return
+    if (atBottom) {
+      el.scrollTop = el.scrollHeight
+    } else {
+      // Keep the messages the reader is looking at in place when older rows prepend.
+      const delta = el.scrollHeight - previousHeight
+      if (delta > 0) el.scrollTop += delta
+    }
+  }, [hiddenCount, atBottom, scrollRef])
+
+  useEffect(() => {
+    if (hiddenCount !== 0) return
+    const pending = pendingJumpRef.current
+    if (!pending) return
+    pendingJumpRef.current = null
+    startHighlight(pending)
+  }, [hiddenCount, startHighlight])
+
   useEffect(
     () => () => {
       if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current)
@@ -77,6 +204,7 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
     [],
   )
 
+  const visibleMessages = hiddenCount > 0 ? messages.slice(hiddenCount) : messages
   const rows: ReactNode[] = []
   let prev: Message | undefined
   let prevDay: string | null = null
@@ -89,7 +217,7 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
     prev = undefined
     prevGroupKey = null
   }
-  for (const message of messages) {
+  for (const message of visibleMessages) {
     const day = dayKey(message.timestamp)
     if (day !== prevDay) {
       flushJoins()
@@ -117,8 +245,13 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
         message={message}
         grouped={grouped}
         groupKey={groupKey}
-        isSelf={message.authorId === identity.id}
+        isSelf={message.authorId === identityId}
+        identityId={identityId}
         members={members}
+        author={memberById.get(message.authorId)}
+        authorWarning={warnings.get(message.authorId) ?? null}
+        canModerate={canModerate}
+        actions={actions}
         highlighted={highlightedId === message.id}
         onReply={onReply}
         onJumpToMessage={jumpToMessage}
@@ -152,7 +285,7 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
             />
           </div>
         ) : (
-          <div className="flex flex-col pb-3">{rows}</div>
+          <div className="flex min-h-full flex-col justify-end pb-3">{rows}</div>
         )}
       </div>
       {!atBottom && messages.length > 0 && (

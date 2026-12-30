@@ -65,21 +65,28 @@ export function impersonationTooltip(
     : 'Impersonation warning: this member is NOT a moderator, but their name closely resembles one. A real moderator has a shield icon next to their name and a DEPUTY tag on their messages.'
 }
 
-export function warningForMember(
-  member: Member,
+const PLACEHOLDER_NAMES = new Set(['Unknown', 'Unnamed', 'unknown'])
+
+export function impersonationWarnings(
   members: Member[],
-): ImpersonationWarning | null {
-  if (member.isSelf) return null
-  const placeholder = new Set(['Unknown', 'Unnamed', 'unknown'])
-  if (!member.displayName || placeholder.has(member.displayName)) return null
-  const target = skeleton(member.displayName)
-  if (!target) return null
-  const protectedMembers = members.filter(
-    (other) => other.id !== member.id && (other.isOwner || other.isDeputy),
-  )
-  for (const other of protectedMembers) {
-    const otherSkeleton = skeleton(other.displayName)
-    if (!otherSkeleton || target !== otherSkeleton) continue
+): Map<string, ImpersonationWarning> {
+  const privileged = new Map<string, Member[]>()
+  for (const member of members) {
+    if (!member.isOwner && !member.isDeputy) continue
+    const nameSkeleton = skeleton(member.displayName)
+    if (!nameSkeleton) continue
+    const list = privileged.get(nameSkeleton)
+    if (list) list.push(member)
+    else privileged.set(nameSkeleton, [member])
+  }
+  const warnings = new Map<string, ImpersonationWarning>()
+  for (const member of members) {
+    if (member.isSelf) continue
+    if (!member.displayName || PLACEHOLDER_NAMES.has(member.displayName)) continue
+    const target = skeleton(member.displayName)
+    if (!target) continue
+    const other = privileged.get(target)?.find((candidate) => candidate.id !== member.id)
+    if (!other) continue
     const role: 'owner' | 'deputy' = other.isOwner ? 'owner' : 'deputy'
     const flaggedPrivilege = member.isOwner
       ? 'owner'
@@ -87,13 +94,20 @@ export function warningForMember(
         ? 'deputy'
         : null
     const tooltip = impersonationTooltip(role, flaggedPrivilege)
-    return {
+    warnings.set(member.id, {
       tooltip,
       label: tooltip.split(':')[0] ?? 'Impersonation warning',
       impersonatedName: other.displayName,
       role,
       flaggedPrivilege,
-    }
+    })
   }
-  return null
+  return warnings
+}
+
+export function warningForMember(
+  member: Member,
+  members: Member[],
+): ImpersonationWarning | null {
+  return impersonationWarnings(members).get(member.id) ?? null
 }

@@ -84,6 +84,15 @@ function emptyUi(): AppUiState {
   return { ...EMPTY_UI }
 }
 
+function keepStable<T>(prev: T, next: T): T {
+  if (prev === next) return prev
+  try {
+    return JSON.stringify(prev) === JSON.stringify(next) ? prev : next
+  } catch {
+    return next
+  }
+}
+
 export function draftKey(roomId: string, identityId: string): string {
   return `${roomId}:${identityId}`
 }
@@ -360,6 +369,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [ui, setUi] = useState<AppUiState>(emptyUi)
   const activeRoomRef = useRef<string | null>(null)
   const roomsRef = useRef<Room[]>([])
+  const messagesByRoomRef = useRef(messagesByRoom)
   const activeDmMemberRef = useRef<string | null>(null)
   const notificationPrefsRef = useRef(notificationPrefs)
   const notificationSeededRef = useRef(false)
@@ -368,6 +378,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const seenMentionIdsRef = useRef<Set<string>>(new Set())
   const invitationCodeRef = useRef<Record<string, string>>({})
   roomsRef.current = rooms
+  messagesByRoomRef.current = messagesByRoom
 
   useEffect(() => {
     notificationPrefsRef.current = notificationPrefs
@@ -472,58 +483,41 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     [],
   )
 
-  const refresh = useCallback(() => {
-    const snapshot = readSnapshot()
-    if (!snapshot) return
+  const applyBridgeSnapshot = useCallback((snapshot: BridgeSnapshot) => {
     const next = applySnapshotToState(snapshot, activeRoomRef.current)
     processSnapshotNotifications(snapshot, next)
-    setRooms(applyPinnedRooms(next.rooms))
-    setMessagesByRoom(next.messagesByRoom)
-    setMembersByRoom(next.membersByRoom)
-    setDmThreads(next.dmThreads)
-    setDiscoverRooms(next.discoverRooms)
-    setDiscoverStatus(next.discoverStatus)
-    setJoin(next.join)
-    setIdentity(next.identity)
-    setIdentitiesByRoom(next.identitiesByRoom)
-    setMentions(next.mentions)
-    setViewedRoom(next.viewedRoom)
-    setArchivedRooms(next.archivedRooms)
-    setConnectionStatus(snapshot.status)
-    setConnectionError(snapshot.error)
-    setLoaded(snapshot.loaded)
+    setRooms((prev) => keepStable(prev, applyPinnedRooms(next.rooms)))
+    setMessagesByRoom((prev) => keepStable(prev, next.messagesByRoom))
+    setMembersByRoom((prev) => keepStable(prev, next.membersByRoom))
+    setDmThreads((prev) => keepStable(prev, next.dmThreads))
+    setDiscoverRooms((prev) => keepStable(prev, next.discoverRooms))
+    setDiscoverStatus((prev) => (prev === next.discoverStatus ? prev : next.discoverStatus))
+    setJoin((prev) => keepStable(prev, next.join))
+    setIdentity((prev) => keepStable(prev, next.identity))
+    setIdentitiesByRoom((prev) => keepStable(prev, next.identitiesByRoom))
+    setMentions((prev) => keepStable(prev, next.mentions))
+    setViewedRoom((prev) => keepStable(prev, next.viewedRoom))
+    setArchivedRooms((prev) => keepStable(prev, next.archivedRooms))
+    setConnectionStatus((prev) => (prev === snapshot.status ? prev : snapshot.status))
+    setConnectionError((prev) => (prev === snapshot.error ? prev : snapshot.error))
+    setLoaded((prev) => (prev === snapshot.loaded ? prev : snapshot.loaded))
     if (!activeRoomRef.current && snapshot.currentRoomId) {
       activeRoomRef.current = snapshot.currentRoomId
       setActiveRoomId(snapshot.currentRoomId)
     }
   }, [processSnapshotNotifications])
 
+  const refresh = useCallback(() => {
+    const snapshot = readSnapshot()
+    if (snapshot) applyBridgeSnapshot(snapshot)
+  }, [applyBridgeSnapshot])
+
   useEffect(() => {
     translationManager.hydrate()
     let cancelled = false
     initFreenet((snapshot) => {
       if (cancelled) return
-      const next = applySnapshotToState(snapshot, activeRoomRef.current)
-      processSnapshotNotifications(snapshot, next)
-      setRooms(applyPinnedRooms(next.rooms))
-      setMessagesByRoom(next.messagesByRoom)
-      setMembersByRoom(next.membersByRoom)
-      setDmThreads(next.dmThreads)
-      setDiscoverRooms(next.discoverRooms)
-      setDiscoverStatus(next.discoverStatus)
-      setJoin(next.join)
-      setIdentity(next.identity)
-      setIdentitiesByRoom(next.identitiesByRoom)
-      setMentions(next.mentions)
-      setViewedRoom(next.viewedRoom)
-      setArchivedRooms(next.archivedRooms)
-      setConnectionStatus(snapshot.status)
-      setConnectionError(snapshot.error)
-      setLoaded(snapshot.loaded)
-      if (!activeRoomRef.current && snapshot.currentRoomId) {
-        activeRoomRef.current = snapshot.currentRoomId
-        setActiveRoomId(snapshot.currentRoomId)
-      }
+      applyBridgeSnapshot(snapshot)
     })
       .then(() => connectToNode())
       .catch((err) => {
@@ -534,7 +528,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [applyBridgeSnapshot])
 
   useEffect(() => {
     const root = document.documentElement
@@ -579,15 +573,20 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [identity.id])
 
   const selectRoom = useCallback((roomId: string | null) => {
+    const changed = activeRoomRef.current !== roomId
     activeRoomRef.current = roomId
-    setActiveRoomId(roomId)
-    const room = roomsRef.current.find((item) => item.id === roomId) ?? null
-    if (room) {
-      setIdentity(identityForRoom(room))
+    if (changed) {
+      setActiveRoomId(roomId)
+      const room = roomsRef.current.find((item) => item.id === roomId) ?? null
+      if (room) {
+        setIdentity(identityForRoom(room))
+      }
     }
-    activeDmMemberRef.current = null
-    setActiveDmMemberId(null)
-    setMembersPanelOpen(null)
+    if (activeDmMemberRef.current !== null) {
+      activeDmMemberRef.current = null
+      setActiveDmMemberId(null)
+    }
+    setMembersPanelOpen((prev) => (prev === null ? prev : null))
   }, [])
 
   const selectDm = useCallback((memberId: string | null) => {
@@ -645,7 +644,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [refresh])
 
   const returnFailedToDraft = useCallback(async (roomId: string, messageId: string) => {
-    const message = (messagesByRoom[roomId] ?? []).find((item) => item.id === messageId)
+    const message = (messagesByRoomRef.current[roomId] ?? []).find(
+      (item) => item.id === messageId,
+    )
     try {
       await bridgeApi.discardOutboxMessage(roomId, messageId)
     } catch (err) {
@@ -673,7 +674,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     }
     refresh()
     return true
-  }, [identity.id, messagesByRoom, refresh])
+  }, [identity.id, refresh])
 
   const resolveRoomInput = useCallback(async (raw: string): Promise<string | null> => {
     try {
@@ -775,11 +776,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   )
 
   const markDmRead = useCallback((roomId: string, memberId: string) => {
-    bridgeApi
-      .markDmRead(roomId, memberId)
-      .then(() => refresh())
-      .catch(() => {})
-  }, [refresh])
+    // The bridge notifies changes after persisting, which refreshes the snapshot once.
+    bridgeApi.markDmRead(roomId, memberId).catch(() => {})
+  }, [])
 
   const archiveDmThread = useCallback((roomId: string, memberId: string) => {
     bridgeApi
@@ -893,13 +892,25 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [identity.displayName, refresh])
 
   const markRoomRead = useCallback((roomId: string) => {
-    bridgeApi
-      .markRoomRead(roomId)
-      .then(() => refresh())
-      .catch(() => {
+    const persist = () => {
+      if (activeRoomRef.current !== roomId) return
+      const room = roomsRef.current.find((item) => item.id === roomId)
+      if (room && (room.unreadCount ?? 0) === 0 && (room.mentionCount ?? 0) === 0) {
+        return
+      }
+      // The bridge notifies changes after persisting, which refreshes the snapshot once.
+      bridgeApi.markRoomRead(roomId).catch(() => {
         // Reading is best-effort; a disconnected node leaves the badge.
       })
-  }, [refresh])
+    }
+    // Persisting the marker encodes the room record in WASM; let the room
+    // switch paint and settle first so the click never waits on it.
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(persist, { timeout: 800 })
+    } else {
+      window.setTimeout(persist, 0)
+    }
+  }, [])
 
   const updateRoom = useCallback(async (roomId: string, patch: Partial<Room>): Promise<boolean> => {
     if (patch.unreadCount === 0 && patch.mentionCount === 0) {

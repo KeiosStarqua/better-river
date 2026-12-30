@@ -132,23 +132,25 @@ function DmMessageRow({
           {formatTime(message.timestamp)}
         </time>
       </div>
-      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-        <DropdownMenuTrigger asChild>
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute left-1/2 top-1/2 size-px"
-          />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="center" className="w-44">
-          <DropdownMenuItem
-            data-testid={`dm-message-copy-${message.id}`}
-            onSelect={() => void copyToClipboard(message.body, 'Message copied')}
-          >
-            <CopyIcon className="size-4" aria-hidden="true" />
-            Copy text
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {menuOpen ? (
+        <DropdownMenu open onOpenChange={setMenuOpen}>
+          <DropdownMenuTrigger asChild>
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute left-1/2 top-1/2 size-px"
+            />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="center" className="w-44">
+            <DropdownMenuItem
+              data-testid={`dm-message-copy-${message.id}`}
+              onSelect={() => void copyToClipboard(message.body, 'Message copied')}
+            >
+              <CopyIcon className="size-4" aria-hidden="true" />
+              Copy text
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
     </div>
   )
 }
