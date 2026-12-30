@@ -147,6 +147,7 @@ fn decode_old_record(bytes: &[u8]) -> Option<RoomRecord> {
             own_purges: Default::default(),
             invitation_secrets: stored.invitation_secrets,
             topic: String::new(),
+            pinned: false,
         };
         initialize_last_read(&mut record);
         return Some(record);

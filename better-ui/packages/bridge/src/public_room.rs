@@ -244,6 +244,7 @@ async fn fetch_public_view(owner: VerifyingKey) -> Result<RoomRecord, (String, S
         own_purges: Default::default(),
         invitation_secrets: BTreeMap::new(),
         topic: String::new(),
+        pinned: false,
     })
 }
 

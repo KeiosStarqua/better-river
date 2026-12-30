@@ -255,6 +255,12 @@ struct RoomRecord {
     invitation_secrets: BTreeMap<u32, [u8; 32]>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     topic: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pinned: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1348,6 +1354,7 @@ async fn load_rooms() {
                         own_purges: Default::default(),
                         invitation_secrets: stored.invitation_secrets,
                         topic: String::new(),
+                        pinned: false,
                     };
                     initialize_last_read(&mut record);
                     STATE.with(|s| {
@@ -1717,6 +1724,7 @@ async fn create_room_inner(input_json: String) -> Result<String, String> {
             .map(|s| BTreeMap::from([(0u32, s)]))
             .unwrap_or_default(),
         topic: String::new(),
+        pinned: false,
     };
 
     // Persist locally + delegate first so a failed PUT can be retried.
@@ -2604,6 +2612,7 @@ async fn join_public_room_inner(
         own_purges: Default::default(),
         invitation_secrets: BTreeMap::new(),
         topic: String::new(),
+        pinned: false,
     };
     STATE.with(|s| {
         let mut s = s.borrow_mut();
@@ -3145,6 +3154,7 @@ async fn accept_invitation_inner(code: String, nickname: String) -> Result<Strin
             .map(|(v, s)| (*v, *s))
             .collect(),
         topic: String::new(),
+        pinned: false,
     };
     STATE.with(|s| {
         let mut s = s.borrow_mut();
@@ -3693,6 +3703,7 @@ fn build_room_json(
         "name": name,
         "description": description,
         "topic": record.topic,
+        "pinned": record.pinned,
         "privacy": privacy,
         "admission": admission,
         "memberIds": members.iter().filter_map(|m| m.get("id").cloned()).collect::<Vec<_>>(),
@@ -3826,6 +3837,24 @@ async fn update_room_topic_inner(room_id: &str, topic: &str) -> Result<(), Strin
     let trimmed: String = topic.trim().chars().take(200).collect();
     with_room_mut(room_id, |room| {
         room.topic = trimmed;
+        Ok(())
+    })?;
+    save_room_to_delegate(&owner).await?;
+    notify_change();
+    Ok(())
+}
+
+#[wasm_bindgen]
+pub async fn update_room_pinned(room_id: String, pinned: bool) -> Result<(), JsValue> {
+    update_room_pinned_inner(&room_id, pinned)
+        .await
+        .map_err(|e| JsValue::from_str(&e))
+}
+
+async fn update_room_pinned_inner(room_id: &str, pinned: bool) -> Result<(), String> {
+    let owner = parse_room_id(room_id)?;
+    with_room_mut(room_id, |room| {
+        room.pinned = pinned;
         Ok(())
     })?;
     save_room_to_delegate(&owner).await?;

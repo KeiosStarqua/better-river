@@ -1192,6 +1192,7 @@ pub(crate) async fn import_identity_impl(token: &str) -> Result<String, String> 
                 .map(|(k, v)| (*k, *v))
                 .collect(),
             topic: String::new(),
+            pinned: false,
         };
         STATE.with(|s| {
             let mut s = s.borrow_mut();
