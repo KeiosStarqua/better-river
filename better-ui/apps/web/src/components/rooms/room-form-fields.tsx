@@ -105,142 +105,153 @@ export function RoomFormFields({
   const maxErrorId = `${idPrefix}-max-members-error`
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <Label htmlFor={nameId}>Room name</Label>
-          <span
-            className={[
-              'text-xs tabular-nums',
-              values.name.trim().length > 64 ? 'text-danger-text' : 'text-text-muted',
-            ].join(' ')}
-          >
-            {values.name.trim().length}/64
-          </span>
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor={nameId}>Room name</Label>
+            <span
+              className={[
+                'text-xs tabular-nums',
+                values.name.trim().length > 64 ? 'text-danger-text' : 'text-text-muted',
+              ].join(' ')}
+            >
+              {values.name.trim().length}/64
+            </span>
+          </div>
+          <Input
+            id={nameId}
+            value={values.name}
+            onChange={(event) => onChange({ name: event.target.value })}
+            placeholder="e.g. Design Lounge"
+            autoComplete="off"
+            aria-invalid={Boolean(errors.name)}
+            aria-describedby={errors.name ? nameErrorId : undefined}
+            data-testid={`${idPrefix}-name-input`}
+          />
+          {errors.name ? (
+            <p id={nameErrorId} role="alert" className="text-xs text-danger-text">
+              {errors.name}
+            </p>
+          ) : null}
         </div>
-        <Input
-          id={nameId}
-          value={values.name}
-          onChange={(event) => onChange({ name: event.target.value })}
-          placeholder="e.g. Design Lounge"
-          autoComplete="off"
-          aria-invalid={Boolean(errors.name)}
-          aria-describedby={errors.name ? nameErrorId : undefined}
-          data-testid={`${idPrefix}-name-input`}
-        />
-        {errors.name ? (
-          <p id={nameErrorId} role="alert" className="text-xs text-danger-text">
-            {errors.name}
-          </p>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={descriptionId}>
+            Description <span className="font-normal text-text-muted">(optional)</span>
+          </Label>
+          <Textarea
+            id={descriptionId}
+            value={values.description}
+            onChange={(event) => onChange({ description: event.target.value })}
+            placeholder="What is this room about?"
+            rows={2}
+            data-testid={`${idPrefix}-description-input`}
+          />
+        </div>
+
+        {showTopic ? (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={topicId}>
+              Topic <span className="font-normal text-text-muted">(optional)</span>
+            </Label>
+            <Input
+              id={topicId}
+              value={values.topic}
+              onChange={(event) => onChange({ topic: event.target.value })}
+              placeholder="A short note pinned at the top of the room"
+              data-testid={`${idPrefix}-topic-input`}
+            />
+          </div>
         ) : null}
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={descriptionId}>
-          Description <span className="font-normal text-text-muted">(optional)</span>
-        </Label>
-        <Textarea
-          id={descriptionId}
-          value={values.description}
-          onChange={(event) => onChange({ description: event.target.value })}
-          placeholder="What is this room about?"
-          rows={3}
-          data-testid={`${idPrefix}-description-input`}
-        />
-      </div>
-
-      {showTopic ? (
+      <div className="flex flex-col gap-4 border-t border-border/60 pt-5">
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={topicId}>
-            Topic <span className="font-normal text-text-muted">(optional)</span>
-          </Label>
-          <Input
-            id={topicId}
-            value={values.topic}
-            onChange={(event) => onChange({ topic: event.target.value })}
-            placeholder="A short note pinned at the top of the room"
-            data-testid={`${idPrefix}-topic-input`}
+          <span className="text-sm leading-none font-medium text-text">Privacy</span>
+          <ChoiceCards
+            name={`${idPrefix}-privacy`}
+            label="Privacy"
+            value={values.privacy}
+            columns={2}
+            options={PRIVACY_OPTIONS.map((option) => ({
+              ...option,
+              testId: `${idPrefix}-privacy-${option.value}`,
+            }))}
+            onChange={(privacy) => onChange({ privacy })}
           />
         </div>
-      ) : null}
 
-      <div className="flex flex-col gap-1.5">
-        <span className="text-sm font-medium text-text">Privacy</span>
-        <ChoiceCards
-          name={`${idPrefix}-privacy`}
-          label="Privacy"
-          value={values.privacy}
-          options={PRIVACY_OPTIONS.map((option) => ({
-            ...option,
-            testId: `${idPrefix}-privacy-${option.value}`,
-          }))}
-          onChange={(privacy) => onChange({ privacy })}
-        />
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <span className="text-sm font-medium text-text">Who can join</span>
-        <ChoiceCards
-          name={`${idPrefix}-admission`}
-          label="Who can join"
-          value={values.admission}
-          options={ADMISSION_OPTIONS.map((option) => ({
-            ...option,
-            testId: `${idPrefix}-admission-${option.value}`,
-          }))}
-          onChange={(admission) => onChange({ admission })}
-        />
-      </div>
-
-      {values.privacy === 'public' && values.admission !== 'invite_only' ? (
-        <label className="flex items-start gap-2.5 rounded-lg border border-border bg-surface/30 px-3 py-2.5">
-          <input
-            type="checkbox"
-            checked={values.listed}
-            onChange={(event) => onChange({ listed: event.target.checked })}
-            className="mt-0.5 size-4 accent-[var(--ring)]"
-            data-testid={`${idPrefix}-list-in-discover-checkbox`}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm leading-none font-medium text-text">Who can join</span>
+          <ChoiceCards
+            name={`${idPrefix}-admission`}
+            label="Who can join"
+            value={values.admission}
+            columns={3}
+            options={ADMISSION_OPTIONS.map((option) => ({
+              ...option,
+              testId: `${idPrefix}-admission-${option.value}`,
+            }))}
+            onChange={(admission) => onChange({ admission })}
           />
-          <span className="min-w-0">
-            <span className="block text-sm font-medium text-text">
-              List in Discover
-            </span>
-            <span
-              className="mt-0.5 block text-xs text-text-muted"
-              data-testid={`${idPrefix}-list-in-discover-note`}
-            >
-              Once enabled, sharing the room link in River Lobby or another
-              listed room lets Atlas pick it up.
-            </span>
-          </span>
-        </label>
-      ) : null}
+        </div>
 
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={maxId}>
-          Maximum members <span className="font-normal text-text-muted">(optional)</span>
-        </Label>
-        <Input
-          id={maxId}
-          type="number"
-          inputMode="numeric"
-          min={2}
-          step={1}
-          value={values.maxMembers}
-          onChange={(event) => onChange({ maxMembers: event.target.value })}
-          placeholder="No limit"
-          aria-invalid={Boolean(errors.maxMembers)}
-          aria-describedby={errors.maxMembers ? maxErrorId : undefined}
-          data-testid={`${idPrefix}-max-members-input`}
-          className="max-w-40"
-        />
-        {errors.maxMembers ? (
-          <p id={maxErrorId} role="alert" className="text-xs text-danger-text">
-            {errors.maxMembers}
-          </p>
-        ) : (
-          <p className="text-xs text-text-muted">Leave blank for no limit.</p>
-        )}
+        {values.privacy === 'public' && values.admission !== 'invite_only' ? (
+          <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-surface/30 p-3 transition-colors hover:border-border-hover has-[:checked]:border-link/50 has-[:checked]:bg-accent-soft has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
+            <input
+              type="checkbox"
+              checked={values.listed}
+              onChange={(event) => onChange({ listed: event.target.checked })}
+              className="mt-0.5 size-4 shrink-0 accent-[var(--ring)]"
+              data-testid={`${idPrefix}-list-in-discover-checkbox`}
+            />
+            <span className="min-w-0">
+              <span className="block text-sm leading-tight font-medium text-text">
+                List in Discover
+              </span>
+              <span
+                className={`mt-1 block text-xs leading-relaxed ${
+                  values.listed ? 'text-text-secondary' : 'text-text-muted'
+                }`}
+                data-testid={`${idPrefix}-list-in-discover-note`}
+              >
+                Once enabled, sharing the room link in River Lobby or another
+                listed room lets Atlas pick it up.
+              </span>
+            </span>
+          </label>
+        ) : null}
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={maxId}>
+            Maximum members <span className="font-normal text-text-muted">(optional)</span>
+          </Label>
+          <div className="flex items-center gap-3">
+            <Input
+              id={maxId}
+              type="number"
+              inputMode="numeric"
+              min={2}
+              step={1}
+              value={values.maxMembers}
+              onChange={(event) => onChange({ maxMembers: event.target.value })}
+              placeholder="No limit"
+              aria-invalid={Boolean(errors.maxMembers)}
+              aria-describedby={errors.maxMembers ? maxErrorId : undefined}
+              data-testid={`${idPrefix}-max-members-input`}
+              className="max-w-32"
+            />
+            {!errors.maxMembers ? (
+              <p className="text-xs text-text-muted">Leave blank for no limit.</p>
+            ) : null}
+          </div>
+          {errors.maxMembers ? (
+            <p id={maxErrorId} role="alert" className="text-xs text-danger-text">
+              {errors.maxMembers}
+            </p>
+          ) : null}
+        </div>
       </div>
     </div>
   )

@@ -60,9 +60,11 @@ function CreateRoomForm({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-      <RoomFormFields idPrefix="create-room" values={values} errors={errors} onChange={update} />
-      <DialogFooter>
+    <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+        <RoomFormFields idPrefix="create-room" values={values} errors={errors} onChange={update} />
+      </div>
+      <DialogFooter className="mx-0 mb-0 shrink-0 rounded-none border-border bg-surface/30 px-5 py-3.5 sm:px-6">
         <DialogClose asChild>
           <Button type="button" variant="outline">
             Cancel
@@ -87,12 +89,14 @@ export function CreateRoomModal() {
   return (
     <Dialog open={open} onOpenChange={(next) => store.updateUi({ createRoomOpen: next })}>
       <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg"
+        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
         data-testid="create-room-modal"
       >
-        <DialogHeader>
-          <DialogTitle>Create a room</DialogTitle>
-          <DialogDescription>
+        <DialogHeader className="shrink-0 gap-1.5 border-b border-border/60 pb-4 pl-5 pr-12 pt-5 sm:pl-6">
+          <DialogTitle className="text-lg font-bold tracking-[-0.01em]">
+            Create a room
+          </DialogTitle>
+          <DialogDescription className="text-sm leading-relaxed text-text-muted">
             Start a new conversation on Freenet. You can change these settings later.
           </DialogDescription>
         </DialogHeader>
