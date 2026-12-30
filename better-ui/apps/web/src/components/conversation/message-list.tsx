@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { useRouterState } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ArrowDownIcon, ArrowUpIcon, ChatCircleIcon } from '@phosphor-icons/react'
+import { ArrowDownIcon, ChatCircleIcon, SpinnerGapIcon } from '@phosphor-icons/react'
 import { EmptyState } from '@better-river/ui/components/arc/empty-state/empty-state'
 import { impersonationWarnings } from '#/lib/confusable'
 import { dayKey } from '#/lib/format'
@@ -23,10 +23,10 @@ import type { ReplyTarget } from './types'
 import { useStickyScroll } from './use-sticky-scroll'
 
 const GROUP_WINDOW_MS = 5 * 60_000
-// Render the latest viewport-sized tail first; older messages load a page at a
-// time on demand so switching rooms never blocks a frame on a long history.
-const INITIAL_RENDER_MESSAGES = 14
-const LOAD_OLDER_BATCH = 30
+// Render the latest messages first, then auto-load older pages in the
+// background so switching rooms never blocks a frame on a long history.
+const INITIAL_RENDER_MESSAGES = 50
+const LOAD_OLDER_BATCH = 50
 const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
 
 interface MessageListProps {
@@ -205,6 +205,34 @@ export function MessageList({
     setHiddenCount((count) => Math.max(0, count - LOAD_OLDER_BATCH))
   }, [scrollRef])
 
+  useEffect(() => {
+    if (hiddenCount <= 0) return
+    let cancelled = false
+    const reveal = () => {
+      if (cancelled) return
+      loadOlder()
+    }
+    let cancel: () => void
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(reveal, { timeout: 120 })
+      cancel = () => window.cancelIdleCallback(id)
+    } else {
+      const id = window.setTimeout(reveal, 16)
+      cancel = () => window.clearTimeout(id)
+    }
+    return () => {
+      cancelled = true
+      cancel()
+    }
+  }, [hiddenCount, loadOlder])
+
+  const onScroll = useCallback(() => {
+    handleScroll()
+    const el = scrollRef.current
+    if (!el || hiddenCountRef.current <= 0 || el.scrollTop > 200) return
+    loadOlder()
+  }, [handleScroll, loadOlder, scrollRef])
+
   useIsoLayoutEffect(() => {
     const previousHeight = prependHeightRef.current
     prependHeightRef.current = null
@@ -304,7 +332,7 @@ export function MessageList({
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={scrollRef}
-        onScroll={handleScroll}
+        onScroll={onScroll}
         role="log"
         aria-label="Messages"
         data-conversation-history="true"
@@ -324,16 +352,16 @@ export function MessageList({
         ) : (
           <div className="flex min-h-full flex-col justify-end pb-3">
             {hiddenCountClamped > 0 && (
-              <div className="flex justify-center px-4 pb-2 pt-1">
-                <button
-                  type="button"
-                  onClick={loadOlder}
-                  data-testid="load-older-messages"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-panel px-3 py-1.5 text-xs font-medium text-text shadow-sm transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                >
-                  <ArrowUpIcon className="size-3.5" aria-hidden="true" />
-                  Load older messages
-                </button>
+              <div
+                role="status"
+                aria-label="Loading older messages"
+                data-testid="loading-older-messages"
+                className="flex justify-center px-4 pb-2 pt-1"
+              >
+                <SpinnerGapIcon
+                  className="size-4 text-text-muted motion-safe:animate-spin"
+                  aria-hidden="true"
+                />
               </div>
             )}
             {rows}
