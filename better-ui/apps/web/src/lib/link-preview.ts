@@ -289,6 +289,15 @@ function toData(
   return { ...meta, href: target.href, contractId: target.contractId }
 }
 
+/** Cached preview if present and fresh (`undefined` when it must be fetched). */
+export function cachedFreenetPreview(
+  target: FreenetPreviewTarget,
+): LinkPreviewData | null | undefined {
+  const cached = cache.get(target.fetchPath)
+  if (!cached || cached.expires <= Date.now()) return undefined
+  return toData(cached.value, target)
+}
+
 /** Fetch (with in-memory cache + concurrency cap) a link preview. */
 export function fetchFreenetPreview(
   target: FreenetPreviewTarget,

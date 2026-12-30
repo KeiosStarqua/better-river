@@ -1,28 +1,79 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowUpRightIcon, GlobeSimpleIcon } from '@phosphor-icons/react'
+import {
+  ArrowUpRightIcon,
+  GlobeSimpleIcon,
+  SpinnerGapIcon,
+} from '@phosphor-icons/react'
 import { cn } from '@better-river/ui/lib/utils'
 import {
+  cachedFreenetPreview,
   fetchFreenetPreview,
   findFreenetPreviewTarget,
   type LinkPreviewData,
 } from '#/lib/link-preview'
 
+interface PreviewResult {
+  key: string
+  data: LinkPreviewData | null
+}
+
 export function LinkPreview({ text, className }: { text: string; className?: string }) {
   const target = useMemo(() => findFreenetPreviewTarget(text), [text])
-  const [preview, setPreview] = useState<LinkPreviewData | null>(null)
+  const [result, setResult] = useState<PreviewResult | null>(() => {
+    if (!target) return null
+    const cached = cachedFreenetPreview(target)
+    return cached === undefined
+      ? null
+      : { key: target.fetchPath, data: cached }
+  })
 
   useEffect(() => {
-    setPreview(null)
     if (!target) return
     let cancelled = false
     void fetchFreenetPreview(target).then((data) => {
-      if (!cancelled) setPreview(data)
+      if (!cancelled) setResult({ key: target.fetchPath, data })
     })
     return () => {
       cancelled = true
     }
   }, [target])
 
+  if (!target) return null
+
+  if (result?.key !== target.fetchPath) {
+    return (
+      <div
+        role="status"
+        aria-busy="true"
+        data-testid="link-preview-loading"
+        data-contract-id={target.contractId}
+        className={cn(
+          'mt-2 flex w-full max-w-md items-start gap-2.5 rounded-xl border border-border bg-surface/60 px-3 py-2.5',
+          className,
+        )}
+      >
+        <SpinnerGapIcon
+          className="mt-0.5 size-4 shrink-0 animate-spin text-text-muted"
+          aria-hidden="true"
+        />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm leading-snug font-medium text-text-muted">
+            Loading preview…
+          </span>
+          <span
+            aria-hidden="true"
+            className="mt-1.5 block h-2.5 w-4/5 rounded-md bg-border motion-safe:animate-pulse"
+          />
+          <span
+            aria-hidden="true"
+            className="mt-1 block h-2.5 w-1/2 rounded-md bg-border motion-safe:animate-pulse"
+          />
+        </span>
+      </div>
+    )
+  }
+
+  const preview = result.data
   if (!preview) return null
   const heading = preview.title ?? `freenet:${preview.contractId.slice(0, 8)}…`
 
