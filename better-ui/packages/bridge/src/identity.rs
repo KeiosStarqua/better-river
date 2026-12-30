@@ -656,6 +656,7 @@ pub(crate) async fn switch_identity_impl(
     };
     // Store the identity being replaced with its sent DMs first.
     write_kept(&owner, &current_vk, &current_copy).await?;
+    compact_upsert_kept(&owner, current_copy);
     let sent = STATE.with(|s| {
         room_outbound_store(&s.borrow().outbound_dms, &owner)
     });
