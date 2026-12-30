@@ -4,6 +4,7 @@
 // parsed as text without executing or rendering it.
 
 import {
+  betterRiverRoomRoute,
   isValidContractId,
   parseFreenetLink,
   parseFreenetWebUrl,
@@ -64,12 +65,16 @@ function trimHttpUrl(raw: string): string {
   return url
 }
 
-function buildTarget(contractId: string, href: string): FreenetPreviewTarget {
+function buildTarget(
+  contractId: string,
+  href: string,
+  openHref = href,
+): FreenetPreviewTarget {
   const withoutHash = href.split('#', 1)[0] ?? href
   const fetchPath = /[?&]__sandbox=/.test(withoutHash)
     ? withoutHash
     : `${withoutHash}${withoutHash.includes('?') ? '&' : '?'}__sandbox=1`
-  return { contractId, href, fetchPath }
+  return { contractId, href: openHref, fetchPath }
 }
 
 /** First Freenet contract link in message text, ignoring code spans. */
@@ -85,17 +90,29 @@ export function findFreenetPreviewTarget(text: string): FreenetPreviewTarget | n
     if (isFreenetScheme) {
       const target = parseFreenetLink(token)
       if (target && isValidContractId(target.contractId)) {
-        return buildTarget(target.contractId, target.localPath)
+        return buildTarget(
+          target.contractId,
+          target.localPath,
+          betterRiverRoomRoute(token) ?? target.localPath,
+        )
       }
       continue
     }
     const share = parseShareLink(token)
     if (share && isValidContractId(share.contractId)) {
-      return buildTarget(share.contractId, share.localPath)
+      return buildTarget(
+        share.contractId,
+        share.localPath,
+        betterRiverRoomRoute(token) ?? share.localPath,
+      )
     }
     const web = parseFreenetWebUrl(token)
     if (web && isValidContractId(web.contractId)) {
-      return buildTarget(web.contractId, web.absolutePath)
+      return buildTarget(
+        web.contractId,
+        web.absolutePath,
+        betterRiverRoomRoute(token) ?? web.absolutePath,
+      )
     }
   }
   return null

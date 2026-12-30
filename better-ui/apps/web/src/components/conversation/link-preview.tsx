@@ -76,12 +76,14 @@ export function LinkPreview({ text, className }: { text: string; className?: str
   const preview = result.data
   if (!preview) return null
   const heading = preview.title ?? `freenet:${preview.contractId.slice(0, 8)}…`
+  const internal = preview.href.startsWith('#')
 
   return (
     <a
       href={preview.href}
-      target="_blank"
-      rel="noopener noreferrer"
+      {...(internal
+        ? { 'data-freenet-no-intercept': 'true' }
+        : { target: '_blank', rel: 'noopener noreferrer' })}
       data-testid="link-preview"
       data-contract-id={preview.contractId}
       className={cn(

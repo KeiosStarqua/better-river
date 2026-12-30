@@ -14,6 +14,10 @@ const ATLAS_CONTRACT_ID = '771DvtPMwt2PumPyrFvsz7fpvU1gogcmb5qtS1yYEEH9'
 const BETTER_ATLAS_CONTRACT_ID = 'BEeYvUNfgk9344Pkraep2wFk745FUM9Zx2jibQ3UFgqy'
 const BETTER_ATLAS_PATH = `/v1/contract/web/${BETTER_ATLAS_CONTRACT_ID}/#/`
 
+// Original River's web container. Its room links use the same room keys as
+// Better River, so they can open in-app instead of loading River's UI.
+const RIVER_WEB_CONTRACT_ID = 'raAqMhMG7KUpXBU2SxgCQ3Vh4PYjttxdSWd9ftV7RLv'
+
 function isRedirectedContract(contractId: string): boolean {
   return contractId === ATLAS_CONTRACT_ID
 }
@@ -32,6 +36,50 @@ export interface FreenetWebUrl {
 
 export interface NodeDestination {
   id: string | null
+}
+
+function decodedQueryValue(value: string): string {
+  try {
+    return decodeURIComponent(value.replace(/\+/g, ' '))
+  } catch {
+    return value
+  }
+}
+
+function roomFromRest(rest: string): string | null {
+  const queryStart = rest.indexOf('?')
+  if (queryStart < 0) return null
+  const query = rest.slice(queryStart + 1).split('#', 1)[0] ?? ''
+  for (const pair of query.split('&')) {
+    const eq = pair.indexOf('=')
+    if (eq < 0) continue
+    if (decodedQueryValue(pair.slice(0, eq)) !== 'room') continue
+    const room = decodedQueryValue(pair.slice(eq + 1))
+    if (!/^[1-9A-HJ-NP-Za-km-z]+$/.test(room)) continue
+    const length = decodeBase58(room)?.length
+    if (length === 32 || length === 16) return room
+  }
+  return null
+}
+
+/** Better River room hash route for a link pointing at original River. */
+export function betterRiverRoomRoute(href: string): string | null {
+  const share = parseShareLink(href)
+  if (share) {
+    if (share.contractId !== RIVER_WEB_CONTRACT_ID) return null
+    const room = roomFromRest(share.rest)
+    return room ? `#/room/${room}` : null
+  }
+  const web = parseFreenetWebUrl(href.startsWith('//') ? `http:${href}` : href)
+  if (web) {
+    if (web.contractId !== RIVER_WEB_CONTRACT_ID) return null
+    const room = roomFromRest(web.suffix)
+    return room ? `#/room/${room}` : null
+  }
+  const relative = /^\/v[12]\/contract\/web\/([1-9A-HJ-NP-Za-km-z]+)(.*)$/.exec(href)
+  if (relative?.[1] !== RIVER_WEB_CONTRACT_ID) return null
+  const room = roomFromRest(relative[2] ?? '')
+  return room ? `#/room/${room}` : null
 }
 
 export interface ResolveAnchorInput {
@@ -631,9 +679,13 @@ export function resolveAnchor(input: ResolveAnchorInput): ResolvedAnchor | null 
   const originalHref = input.href
   const labelText = input.labelText
   if (input.behindGateway && !input.hasLabelMarkup) {
-    const target = parseShareLink(decodeHtmlText(labelText))
+    const labelHref = decodeHtmlText(labelText)
+    const target = parseShareLink(labelHref)
     if (target) {
-      return { href: target.localPath, title: undefined }
+      return {
+        href: betterRiverRoomRoute(labelHref) ?? target.localPath,
+        title: undefined,
+      }
     }
   }
   let href = originalHref
@@ -656,14 +708,20 @@ export function resolveAnchor(input: ResolveAnchorInput): ResolvedAnchor | null 
     }
     href = rewriteFreenetHref(originalHref) ?? originalHref
   }
-  const share = parseShareLink(href)
-  if (share?.localPath === BETTER_ATLAS_PATH) href = BETTER_ATLAS_PATH
-  else {
-    for (const marker of ['/v1/contract/web/', '/v2/contract/web/']) {
-      if (!href.startsWith(marker)) continue
-      const id = href.slice(marker.length).split(/[/?#]/, 1)[0] ?? ''
-      if (isRedirectedContract(id)) href = BETTER_ATLAS_PATH
-      break
+  const roomRoute =
+    betterRiverRoomRoute(href) ?? betterRiverRoomRoute(originalHref)
+  if (roomRoute) {
+    href = roomRoute
+  } else {
+    const share = parseShareLink(href)
+    if (share?.localPath === BETTER_ATLAS_PATH) href = BETTER_ATLAS_PATH
+    else {
+      for (const marker of ['/v1/contract/web/', '/v2/contract/web/']) {
+        if (!href.startsWith(marker)) continue
+        const id = href.slice(marker.length).split(/[/?#]/, 1)[0] ?? ''
+        if (isRedirectedContract(id)) href = BETTER_ATLAS_PATH
+        break
+      }
     }
   }
   let label: string | undefined

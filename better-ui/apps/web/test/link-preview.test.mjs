@@ -32,6 +32,19 @@ test('accepts freenet share links and freenet.org/open URLs', () => {
   }
 })
 
+test('original River room links open in Better River', () => {
+  const river = 'raAqMhMG7KUpXBU2SxgCQ3Vh4PYjttxdSWd9ftV7RLv'
+  const room = 'Envr6hthpNcNMqni5grzrcrNSRoXEN91LdkgnKMfVxtC'
+  const target = findFreenetPreviewTarget(
+    `join https://freenet.org/open#${river}/?room=${room} now`,
+  )
+  assert.equal(target?.href, `#/room/${room}`)
+  assert.equal(
+    target?.fetchPath,
+    `/v1/contract/web/${river}/?room=${room}&__sandbox=1`,
+  )
+})
+
 test('keeps query, drops fragment, and trims trailing punctuation', () => {
   const target = findFreenetPreviewTarget(
     `(https://node.example/v1/contract/web/${ID}/page?x=1#route).`,

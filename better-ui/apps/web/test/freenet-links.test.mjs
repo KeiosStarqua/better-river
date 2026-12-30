@@ -129,6 +129,54 @@ test('labelled share-link href stays a freenet.org page link', () => {
   )
 })
 
+test('original River room links open in Better River', () => {
+  const room = 'Envr6hthpNcNMqni5grzrcrNSRoXEN91LdkgnKMfVxtC'
+  for (const link of [
+    `https://freenet.org/open#${RIVER_ID}/?room=${room}`,
+    `freenet:${RIVER_ID}/?room=${room}`,
+    `http://127.0.0.1:7509/v1/contract/web/${RIVER_ID}/?room=${room}`,
+    `/v1/contract/web/${RIVER_ID}/?room=${room}`,
+  ]) {
+    assert.equal(
+      resolveAnchor({
+        href: link,
+        labelText: 'Russian language room',
+        hasLabelMarkup: false,
+        behindGateway: true,
+      })?.href,
+      `#/room/${room}`,
+      link,
+    )
+  }
+  assert.equal(
+    resolveAnchor({
+      href: `https://freenet.org/open#${RIVER_ID}/?room=${room}`,
+      labelText: `https://freenet.org/open#${RIVER_ID}/?room=${room}`,
+      hasLabelMarkup: false,
+      behindGateway: true,
+    })?.href,
+    `#/room/${room}`,
+  )
+  assert.equal(
+    resolveAnchor({
+      href: `https://freenet.org/open#${RIVER_ID}/`,
+      labelText: 'River',
+      hasLabelMarkup: false,
+      behindGateway: true,
+    })?.href,
+    `https://freenet.org/open#${RIVER_ID}/`,
+  )
+  assert.equal(
+    resolveAnchor({
+      href: `https://freenet.org/open#${HARVEST_ID}/?room=${room}`,
+      labelText: 'Room',
+      hasLabelMarkup: false,
+      behindGateway: true,
+    })?.href,
+    `https://freenet.org/open#${HARVEST_ID}/?room=${room}`,
+  )
+})
+
 test('bare freenet link is rewritten only behind a gateway', () => {
   assert.equal(
     resolveAnchor({

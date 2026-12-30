@@ -1,11 +1,18 @@
 import { Fragment, useMemo, type ReactNode } from 'react'
 import { cn } from '@better-river/ui/lib/utils'
 import {
+  betterRiverRoomRoute,
   isBehindFreenetGateway,
   parseFreenetLink,
   resolveAnchor,
   trimBareFreenetToken,
 } from '#/lib/freenet-links'
+
+function linkProps(href: string) {
+  return href.startsWith('#')
+    ? { 'data-freenet-no-intercept': 'true' }
+    : { target: '_blank', rel: 'noopener noreferrer' }
+}
 
 export interface MentionTarget {
   id: string
@@ -183,8 +190,7 @@ function renderInline(
               key={key}
               href={resolved.href}
               title={resolved.title || undefined}
-              target="_blank"
-              rel="noopener noreferrer"
+              {...linkProps(resolved.href)}
             >
               {renderLabel(resolved.label)}
             </a>,
@@ -198,13 +204,9 @@ function renderInline(
       if (/^freenet:/i.test(target)) {
         const share = !inLink && ctx.behindGateway ? parseFreenetLink(target) : null
         if (share) {
+          const href = betterRiverRoomRoute(target) ?? share.localPath
           out.push(
-            <a
-              key={key}
-              href={share.localPath}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <a key={key} href={href} {...linkProps(href)}>
               {target}
             </a>,
           )
@@ -222,12 +224,7 @@ function renderInline(
         })
         if (resolved) {
           out.push(
-            <a
-              key={key}
-              href={resolved.href}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <a key={key} href={resolved.href} {...linkProps(resolved.href)}>
               {resolved.label ?? target}
             </a>,
           )
@@ -243,13 +240,9 @@ function renderInline(
         const token = trimBareFreenetToken(raw)
         const share = parseFreenetLink(token)
         if (share) {
+          const href = betterRiverRoomRoute(token) ?? share.localPath
           out.push(
-            <a
-              key={key}
-              href={share.localPath}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <a key={key} href={href} {...linkProps(href)}>
               {token}
             </a>,
           )
@@ -272,12 +265,7 @@ function renderInline(
         })
         if (resolved) {
           out.push(
-            <a
-              key={key}
-              href={resolved.href}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <a key={key} href={resolved.href} {...linkProps(resolved.href)}>
               {resolved.label ?? url}
             </a>,
           )
