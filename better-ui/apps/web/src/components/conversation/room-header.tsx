@@ -58,11 +58,6 @@ export function RoomHeader({
   const membersOpen = membersPanelOpen === true
   const isPrivate = room.privacy === 'private'
 
-  const handleCopyLink = () => {
-    const base = `${window.location.origin}${window.location.pathname}`
-    void copyToClipboard(`${base}#/room/${room.id}`, 'Room link copied')
-  }
-
   const handleCopyPublicLink = async () => {
     const link = await publicRoomLink(room.id)
     if (link) void copyToClipboard(link, 'Public room link copied')
@@ -202,10 +197,6 @@ export function RoomHeader({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-48">
-            <DropdownMenuItem onSelect={handleCopyLink}>
-              <LinkIcon aria-hidden="true" />
-              Copy room link
-            </DropdownMenuItem>
             {!isPrivate ? (
               <>
                 <DropdownMenuItem
