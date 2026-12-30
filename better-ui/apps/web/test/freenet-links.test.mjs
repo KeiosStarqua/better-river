@@ -407,3 +407,40 @@ test('gateway path detection', () => {
   assert.equal(isBehindFreenetGateway('/v2/contract/web/abc/'), true)
   assert.equal(isBehindFreenetGateway('/'), false)
 })
+
+test('old Atlas links redirect to Better Atlas home', () => {
+  const oldId = '771DvtPMwt2PumPyrFvsz7fpvU1gogcmb5qtS1yYEEH9'
+  const newId = 'BEeYvUNfgk9344Pkraep2wFk745FUM9Zx2jibQ3UFgqy'
+  const expected = `/v1/contract/web/${newId}/#/`
+  const oldUrl = `http://127.0.0.1:7509/v1/contract/web/${oldId}/some/path?x=1`
+  assert.equal(parseFreenetWebUrl(oldUrl)?.contractId, newId)
+  assert.equal(rewriteFreenetHref(oldUrl), expected)
+  assert.equal(parseFreenetLink(`freenet:${oldId}/`)?.localPath, expected)
+  assert.equal(parseShareLink(`https://freenet.org/open#${oldId}/`)?.localPath, expected)
+  assert.equal(
+    resolveAnchor({
+      href: oldUrl,
+      labelText: 'Explore with Atlas',
+      hasLabelMarkup: false,
+      title: 'Atlas search engine',
+      behindGateway: true,
+    })?.href,
+    expected,
+  )
+  assert.equal(
+    resolveAnchor({
+      href: `/v1/contract/web/${oldId}/`,
+      labelText: 'Explore with Atlas',
+      hasLabelMarkup: false,
+      behindGateway: true,
+    })?.href,
+    expected,
+  )
+  const other = resolveAnchor({
+    href: `http://127.0.0.1:7509/v1/contract/web/${RIVER_ID}/`,
+    labelText: 'River',
+    hasLabelMarkup: false,
+    behindGateway: true,
+  })
+  assert.equal(other?.href, `/v1/contract/web/${RIVER_ID}/`)
+})

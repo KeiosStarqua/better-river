@@ -9,6 +9,15 @@ const BASE58_ALPHABET =
   '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
 const JOINED = '\uFFFD'
 
+// Old Atlas links redirect to Better Atlas home.
+const ATLAS_CONTRACT_ID = '771DvtPMwt2PumPyrFvsz7fpvU1gogcmb5qtS1yYEEH9'
+const BETTER_ATLAS_CONTRACT_ID = 'BEeYvUNfgk9344Pkraep2wFk745FUM9Zx2jibQ3UFgqy'
+const BETTER_ATLAS_PATH = `/v1/contract/web/${BETTER_ATLAS_CONTRACT_ID}/#/`
+
+function isRedirectedContract(contractId: string): boolean {
+  return contractId === ATLAS_CONTRACT_ID
+}
+
 export interface ShareTarget {
   contractId: string
   rest: string
@@ -143,6 +152,13 @@ export function parseShareFragment(raw: string): ShareTarget | null {
   const contractId = raw.slice(0, split)
   const rest = raw.slice(split)
   if (!isValidContractId(contractId) || !isValidRest(rest)) return null
+  if (isRedirectedContract(contractId)) {
+    return {
+      contractId: BETTER_ATLAS_CONTRACT_ID,
+      rest: '/#/',
+      localPath: BETTER_ATLAS_PATH,
+    }
+  }
   return {
     contractId,
     rest,
@@ -214,8 +230,16 @@ export function parseFreenetWebUrl(url: string): FreenetWebUrl | null {
   const suffix = afterMarker.slice(idEnd)
   if (suffix && !'/?#'.includes(suffix[0])) return null
   if (suffix.includes('\\') || suffixHasDotdotSegment(suffix)) return null
+  const contractId = afterMarker.slice(0, idEnd)
+  if (isRedirectedContract(contractId)) {
+    return {
+      contractId: BETTER_ATLAS_CONTRACT_ID,
+      suffix: '/#/',
+      absolutePath: BETTER_ATLAS_PATH,
+    }
+  }
   return {
-    contractId: afterMarker.slice(0, idEnd),
+    contractId,
     suffix,
     absolutePath: path,
   }
@@ -631,6 +655,16 @@ export function resolveAnchor(input: ResolveAnchorInput): ResolvedAnchor | null 
       if (unlink) return null
     }
     href = rewriteFreenetHref(originalHref) ?? originalHref
+  }
+  const share = parseShareLink(href)
+  if (share?.localPath === BETTER_ATLAS_PATH) href = BETTER_ATLAS_PATH
+  else {
+    for (const marker of ['/v1/contract/web/', '/v2/contract/web/']) {
+      if (!href.startsWith(marker)) continue
+      const id = href.slice(marker.length).split(/[/?#]/, 1)[0] ?? ''
+      if (isRedirectedContract(id)) href = BETTER_ATLAS_PATH
+      break
+    }
   }
   let label: string | undefined
   if (labelText === originalHref) {
