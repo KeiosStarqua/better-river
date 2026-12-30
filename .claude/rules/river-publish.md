@@ -136,6 +136,13 @@ cargo fmt
 
 ### Step 5: Commit, Build, and Publish
 
+**If this publish re-keys the room contract, the moderator bot misses messages
+from the updated web UI until step 7 is done.** Before you publish, do the
+preparation in `desktop-release.md`, "Keep the gap short": the desktop version
+bump in the re-key PR, the maintainer's answer about hands-on testing, and a dry
+run of the pointer publish. Run the re-key rehearsal before you publish too
+("Two independent release surfaces" below).
+
 ```bash
 git add legacy_delegates.toml common/legacy_room_contracts.toml \
     pointer-records.toml ui/public/contracts/ cli/contracts/
@@ -174,7 +181,9 @@ The bumped counter lands through a small PR, like #686 and #701.
 # the counter. Commit it — EVEN IF the publish reported a failure. See
 # "Version policy" below: the counter is forward-only, because a reported
 # failure is not evidence the state did not land.
-curl -s http://127.0.0.1:7509/v1/contract/web/raAqMhMG7KUpXBU2SxgCQ3Vh4PYjttxdSWd9ftV7RLv/ | grep -o 'Built: [^<]*' | head -1
+scripts/live-web-version.sh                  # what the node serves now...
+cat published-contract/contract-version.txt  # ...and what you just signed
+# Live number lower? Wait and read again; do not republish ("Version policy").
 git switch -c chore/publish-counter-$(cat published-contract/contract-version.txt)
 git add published-contract/contract-version.txt
 git commit -m "chore(publish): bump webapp contract version to $(cat published-contract/contract-version.txt)"
@@ -211,6 +220,13 @@ exit 0 (live manifest verified and CDN `Cache-Control` `max-age` elapsed, not
 merely a draft or published GitHub release assets) before running this step. A record re-signed
 at a higher version that names the same code hash does not stop desktop builds
 (nothing splits); open tabs still reload for it.
+
+**Until this step runs, the moderator bot is blind to the updated web UI.** The
+bot, riverctl and river-mirror also follow the room-contract record, so after a
+room-contract re-key they keep reading the old room and miss every message sent
+from the new UI (116 minutes on 2026-12-28). `desktop-release.md`, "Keep the gap
+short", says how to shorten that. Do not shorten it by running this step before
+the desktop release is out.
 
 Order matters. The pre-flight below refuses unless the UI carrying the new WASM
 is live **as seen from the node you publish through**; it cannot see other
@@ -256,7 +272,7 @@ The river repo publishes **two things on independent cadences** — do not confl
 
 They are NOT 1:1 — a CLI-only fix ships riverctl without touching the UI, and a UI-only change publishes to Freenet without a new riverctl. The one coupling is room-contract WASM: when it changes, BOTH must be republished (they embed the WASM and derive the contract key from it).
 
-**A River UI publish that changes `chat_delegate.wasm` or `room_contract.wasm` needs a new desktop app release.** The app compiles both files in (the delegate key it reads and writes the user's rooms under, and part of every room's contract key) and builds before #997 have no migration code, so once the web UI moves users to new keys, those builds still use the old keys: they show the rooms as they were before the re-key and miss what is written after it. **The new desktop release carries rooms forward itself** (freenet/river#889): it reads every earlier chat delegate `legacy_delegates.toml` lists (those before V42 only when the user has no rooms, or asks: `delegate-migration.md`, "Archived generations") and every earlier room-contract key `common/legacy_room_contracts.toml` lists, so the registry rows this publish adds (Step 1) are what it needs; there is no app code to change. **Required before Step 7:** run `apps/scripts/rekey-rehearsal.sh <work dir>` at the release commit (it lists its tool dependencies). With no commit given it seeds an isolated node from the build before the last change to either WASM, `chat_delegate.wasm` or `room_contract.wasm` (the outgoing generation); give older commits too, oldest first, to rehearse users who skipped a release. It must end with `rekey rehearsal passed`; record the command and result in the publish PR. `apps/river-app/src/rooms/session_tests.rs`, module `rekey`, runs in CI against a fake node and hand-made fixtures; it is a narrower check and does not replace the rehearsal, which is the only one that runs real older builds against a real node. Anything the app stores in the delegate (`StoredRoom`, `rooms_meta`, signing keys) must also stay decodable by the web UI builds in use; a record an older web UI cannot decode stops its walk on every load (`room_set_complete`). Once the pointer records are published (Step 7), every installed build is read-only until the user updates, so publish the desktop release, merge its signed update manifest PR in freenet/web, and wait for `apps/scripts/check-update-manifest.sh --wait <desktop-version>` to exit 0 before Step 7. Tag `river-desktop-v<version>` on a main commit at or after that publish's `chore(publish): bump webapp contract version` commit; the release workflow refuses a tag whose `ui/public/contracts/` differs from the last published UI.
+**A River UI publish that changes `chat_delegate.wasm` or `room_contract.wasm` needs a new desktop app release.** The app compiles both files in (the delegate key it reads and writes the user's rooms under, and part of every room's contract key) and builds before #997 have no migration code, so once the web UI moves users to new keys, those builds still use the old keys: they show the rooms as they were before the re-key and miss what is written after it. **The new desktop release carries rooms forward itself** (freenet/river#889): it reads every earlier chat delegate `legacy_delegates.toml` lists (those before V42 only when the user has no rooms, or asks: `delegate-migration.md`, "Archived generations") and every earlier room-contract key `common/legacy_room_contracts.toml` lists, so the registry rows this publish adds (Step 1) are what it needs; there is no app code to change. **Required before the web publish (Step 5):** run `apps/scripts/rekey-rehearsal.sh <work dir>` at the commit to be published (it lists its tool dependencies). With no commit given it seeds an isolated node from the build before the last change to either WASM, `chat_delegate.wasm` or `room_contract.wasm` (the outgoing generation); give older commits too, oldest first, to rehearse users who skipped a release. It must end with `rekey rehearsal passed`; record the command and result in the re-key PR. `apps/river-app/src/rooms/session_tests.rs`, module `rekey`, runs in CI against a fake node and hand-made fixtures; it is a narrower check and does not replace the rehearsal, which is the only one that runs real older builds against a real node. Anything the app stores in the delegate (`StoredRoom`, `rooms_meta`, signing keys) must also stay decodable by the web UI builds in use; a record an older web UI cannot decode stops its walk on every load (`room_set_complete`). Once the pointer records are published (Step 7), every installed build is read-only until the user updates, so publish the desktop release, merge its signed update manifest PR in freenet/web, and wait for `apps/scripts/check-update-manifest.sh --wait <desktop-version>` to exit 0 before Step 7. Tag `river-desktop-v<version>` on a main commit at or after that publish's `chore(publish): bump webapp contract version` commit; the release workflow refuses a tag whose `ui/public/contracts/` differs from the last published UI.
 
 ## Releasing riverctl (crates.io + GitHub release) — tag-triggered
 
