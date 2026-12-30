@@ -163,6 +163,8 @@ Turborepo + pnpm workspace for the TanStack Start (React + Vite + Tailwind v4) r
 
 - Version update notice (2026-12-30): `node --test test/version-check.test.mjs` and full web suite (69 pass at the time of commit), `pnpm --filter @better-river/web typecheck`, and build pass; deployed with `fdev website update apps/web/dist/client --key better-river` (contract id `HY5…` unchanged, served `assets/index-CSiGyUI5.js` 200). Headless Chromium on the published shell iframe with `index.html?__sandbox=1` fulfilled with a different entry hash showed `update-available-notice` ("New version available. Reload the page to update Better River.") and the `update-available-reload` button, no page errors.
 
+- Mentions inbox jump (2026-12-30): clicking a mention in the Mentions popover now navigates to `/room/<roomId>#<messageId>` so `MessageList`'s existing deep-link scroll/highlight handles it (previously it only switched rooms with no message target). `pnpm --filter @better-river/web typecheck` and build pass; deployed with `fdev website update apps/web/dist/client --key better-river` (contract id unchanged `HY5…`, served `assets/index-CPVE185G.js` 200). Live click-through of a mention entry was not replayed in the browser.
+
 ## Child DOX Index
 
 None.

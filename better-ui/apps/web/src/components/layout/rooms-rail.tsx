@@ -619,12 +619,17 @@ export function RoomsRail() {
     store.setTheme(next)
   }
 
-  const openMention = (mentionId: string, roomId: string) => {
+  const openMention = (mentionId: string, roomId: string, messageId: string) => {
     store.markMentionRead(mentionId)
     store.selectRoom(roomId)
     store.setMobileView('chat')
     setMentionsOpen(false)
-    void navigate({ to: '/room/$roomId', params: { roomId } })
+    // Route hash drives the deep-link jump/highlight in MessageList.
+    void navigate({
+      to: '/room/$roomId',
+      params: { roomId },
+      hash: messageId || undefined,
+    })
   }
 
   const ThemeIcon = themeMeta.Icon
@@ -715,7 +720,9 @@ export function RoomsRail() {
                     <li key={mention.id} className="border-b border-border last:border-b-0">
                       <button
                         type="button"
-                        onClick={() => openMention(mention.id, mention.roomId)}
+                        onClick={() =>
+                          openMention(mention.id, mention.roomId, mention.messageId)
+                        }
                         className={cn(
                           'flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                           !mention.read && 'bg-accent-soft',
