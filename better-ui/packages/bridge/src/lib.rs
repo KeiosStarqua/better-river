@@ -1544,6 +1544,7 @@ fn default_room_configuration(
 fn build_new_room_state(
     signing_key: &SigningKey,
     name: &str,
+    description: &str,
     nickname: &str,
     private: bool,
     open_admission: bool,
@@ -1597,10 +1598,20 @@ fn build_new_room_state(
         },
         display: RoomDisplayMetadata {
             name: seal(name.as_bytes()),
-            description: None,
+            description: if description.trim().is_empty() {
+                None
+            } else {
+                Some(seal(description.trim().as_bytes()))
+            },
         },
         ..Configuration::default()
     };
+    if description.len() > config.max_room_description {
+        return Err(format!(
+            "room description is longer than {} bytes",
+            config.max_room_description
+        ));
+    }
     if let Some(max_members) = max_members {
         if max_members < 2 {
             return Err("max members must be at least 2".into());
@@ -1662,6 +1673,12 @@ async fn create_room_inner(input_json: String) -> Result<String, String> {
         .filter(|s| !s.is_empty())
         .ok_or("room name is required")?
         .to_string();
+    let description = input
+        .get("description")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
     let requested_nickname = input
         .get("nickname")
         .and_then(Value::as_str)
@@ -1695,6 +1712,7 @@ async fn create_room_inner(input_json: String) -> Result<String, String> {
     let (room_state, room_secret) = build_new_room_state(
         &signing_key,
         &name,
+        &description,
         &nickname,
         is_private,
         open_admission,
