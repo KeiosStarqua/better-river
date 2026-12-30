@@ -175,24 +175,6 @@ function PublicRoomPage() {
               <CopyIcon className="size-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Copy link</span>
             </Button>
-            {canJoin ? (
-              <Button
-                type="button"
-                size="sm"
-                className="gap-1.5"
-                disabled={joining}
-                aria-busy={joining || undefined}
-                data-testid="viewed-room-join"
-                onClick={() => void handleJoin()}
-              >
-                {joining ? (
-                  <SpinnerGapIcon className="size-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <UserPlusIcon className="size-3.5" aria-hidden="true" />
-                )}
-                {joining ? joinLabel : 'Join room'}
-              </Button>
-            ) : null}
             <Button
               type="button"
               variant="outline"
@@ -256,6 +238,34 @@ function PublicRoomPage() {
               ))}
             </ul>
           </aside>
+        </div>
+
+        <div
+          data-testid="viewed-room-composer"
+          className="shrink-0 border-t border-border bg-panel px-3 py-3 sm:px-4"
+        >
+          {canJoin ? (
+            <Button
+              type="button"
+              className="h-10 w-full gap-2 rounded-2xl"
+              disabled={joining}
+              aria-busy={joining || undefined}
+              data-testid="viewed-room-join"
+              onClick={() => void handleJoin()}
+            >
+              {joining ? (
+                <SpinnerGapIcon className="size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <UserPlusIcon className="size-4" aria-hidden="true" />
+              )}
+              {joining ? joinLabel : 'Join room'}
+            </Button>
+          ) : (
+            <p className="flex h-10 items-center justify-center gap-2 rounded-2xl border border-border px-3 text-sm text-text-secondary">
+              <LockIcon className="size-4 shrink-0" aria-hidden="true" />
+              Invite-only room — ask a member for an invitation
+            </p>
+          )}
         </div>
       </div>
     )
