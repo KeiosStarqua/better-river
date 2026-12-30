@@ -39,6 +39,7 @@ import { useLongPress } from '#/lib/use-long-press'
 import type { SponsorMode, SponsorPhase } from '#/lib/sponsor'
 import type { Member, Message } from '#/lib/types'
 import { NewcomerMarker } from '#/components/members/newcomer-marker'
+import { RoleBadges } from '#/components/members/role-badges'
 import { copyToClipboard } from './clipboard'
 import { EmojiPicker } from './emoji-picker'
 import { LinkPreview } from './link-preview'
@@ -359,6 +360,12 @@ function ChatMessageItem({
         {!grouped && (
           <div className="flex flex-wrap items-baseline gap-x-2">
             <span className="text-sm font-semibold text-text">{message.authorName}</span>
+            <RoleBadges
+              isOwner={author?.isOwner}
+              isDeputy={author?.isDeputy}
+              ownerTestId="message-owner-badge"
+              deputyTestId="message-deputy-badge"
+            />
             {author && (author.isNewcomer || sponsorPhase) ? (
               <NewcomerMarker
                 testId="message-newcomer-badge"

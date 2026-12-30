@@ -3,7 +3,6 @@ import { Link } from '@tanstack/react-router'
 import {
   ArrowLeftIcon,
   ChatCircleIcon,
-  CrownIcon,
   InfoIcon,
   MagnifyingGlassIcon,
   UserPlusIcon,
@@ -42,6 +41,7 @@ import type { Member } from '#/lib/types'
 import { MemberAvatar } from './member-avatar'
 import { NewcomerMarker } from './newcomer-marker'
 import { NewcomersWaiting, type WaitingRow } from './newcomers-waiting'
+import { RoleBadges } from './role-badges'
 
 const PRESENCE_RANK: Record<Member['presence'], number> = {
   online: 0,
@@ -128,22 +128,12 @@ const MemberRow = memo(function MemberRow({
             >
               {member.displayName}
             </span>
-            {member.isOwner ? (
-              <CrownIcon
-                className="size-3.5 shrink-0 text-warning-text"
-                weight="fill"
-                aria-label="Owner"
-              />
-            ) : null}
-            {member.isDeputy ? (
-              <span
-                className="shrink-0 rounded-full border border-border bg-surface px-1.5 py-px text-[11px] font-medium text-text-secondary"
-                title="Deputy"
-                data-testid={`member-deputy-${member.id}`}
-              >
-                Deputy
-              </span>
-            ) : null}
+            <RoleBadges
+              isOwner={member.isOwner}
+              isDeputy={member.isDeputy}
+              ownerTestId={`member-owner-${member.id}`}
+              deputyTestId={`member-deputy-${member.id}`}
+            />
             {member.isNewcomer ? (
               <NewcomerMarker
                 testId={`member-new-${member.id}`}

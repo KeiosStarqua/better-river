@@ -14,6 +14,7 @@ import { Button } from '@better-river/ui/components/button'
 import { toast } from 'sonner'
 import { MessageList } from '#/components/conversation/message-list'
 import { MemberAvatar } from '#/components/members/member-avatar'
+import { RoleBadges } from '#/components/members/role-badges'
 import { copyToClipboard } from '#/components/members/clipboard'
 import { useAppStore } from '#/lib/store'
 import type { BridgeViewedStatus } from '#/lib/types'
@@ -231,8 +232,16 @@ function PublicRoomPage() {
                     size="sm"
                   />
                   <span className="min-w-0">
-                    <span className="block truncate text-sm text-text">
-                      {member.displayName}
+                    <span className="flex items-center gap-1.5">
+                      <span className="truncate text-sm text-text">
+                        {member.displayName}
+                      </span>
+                      <RoleBadges
+                        isOwner={member.isOwner}
+                        isDeputy={member.isDeputy}
+                        ownerTestId={`viewed-member-owner-${member.id}`}
+                        deputyTestId={`viewed-member-deputy-${member.id}`}
+                      />
                     </span>
                     <span className="block truncate text-[11px] text-text-muted">
                       @{member.shortHandle}
