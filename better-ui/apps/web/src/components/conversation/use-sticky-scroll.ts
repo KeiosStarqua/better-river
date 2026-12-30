@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useIntersectionObserver, useIsomorphicLayoutEffect } from 'usehooks-ts'
 
 /**
  * Keeps a scrollable message list pinned to the bottom on mount / key change and
  * when new messages arrive while the user is at the bottom (or sent a message).
+ * Bottom detection uses a sentinel + useIntersectionObserver (usehooks.com).
  */
 export function useStickyScroll(
   resetKey: string,
   messageCount: number,
   lastFromSelf: boolean,
+  lastMessageId: string | null,
   initialAnchorId?: string | null,
 ) {
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -15,6 +18,7 @@ export function useStickyScroll(
   const atBottomRef = useRef(true)
   const prevKeyRef = useRef<string | null>(null)
   const prevCountRef = useRef(messageCount)
+  const prevLastIdRef = useRef<string | null>(lastMessageId)
   const savedScrollTopRef = useRef(0)
   const hiddenRef = useRef(false)
   const handledAnchorRef = useRef<string | null>(null)
@@ -27,7 +31,21 @@ export function useStickyScroll(
     setAtBottom(true)
   }, [])
 
-  useEffect(() => {
+  // The sentinel sits after the last row; intersecting means the user is at
+  // (or within 96px of) the latest message.
+  const [bottomRef] = useIntersectionObserver({
+    root: scrollRef.current,
+    rootMargin: '0px 0px 96px 0px',
+    threshold: 0,
+    onChange: (isIntersecting) => {
+      const el = scrollRef.current
+      if (!el || hiddenRef.current || el.clientHeight === 0) return
+      atBottomRef.current = isIntersecting
+      setAtBottom(isIntersecting)
+    },
+  })
+
+  useIsomorphicLayoutEffect(() => {
     const el = scrollRef.current
     if (!el) return
     let shouldPin = false
@@ -35,12 +53,19 @@ export function useStickyScroll(
     if (prevKeyRef.current !== resetKey) {
       prevKeyRef.current = resetKey
       prevCountRef.current = messageCount
+      prevLastIdRef.current = lastMessageId
       shouldPin = true
       reset = true
     } else if (messageCount !== prevCountRef.current) {
       const grew = messageCount > prevCountRef.current
       prevCountRef.current = messageCount
-      if (grew && (atBottomRef.current || lastFromSelf)) shouldPin = true
+      const lastChanged = lastMessageId !== prevLastIdRef.current
+      prevLastIdRef.current = lastMessageId
+      // Require the last message itself to be new so an incoming message sorted
+      // before an older self message cannot yank a scrolled-up reader to the bottom.
+      if (grew && (atBottomRef.current || (lastFromSelf && lastChanged))) shouldPin = true
+    } else {
+      prevLastIdRef.current = lastMessageId
     }
 
     const anchor = initialAnchorId ? document.getElementById(initialAnchorId) : null
@@ -55,17 +80,12 @@ export function useStickyScroll(
       return
     }
     if (!shouldPin) return
-    // A freshly opened room is bottom-aligned by CSS while its tail fits the
-    // viewport; wait for the switch paint before forcing a layout read.
     if (!reset) {
       scrollToBottom('auto')
-      const frame = requestAnimationFrame(() => scrollToBottom('auto'))
-      const timer = window.setTimeout(() => scrollToBottom('auto'), 120)
-      return () => {
-        cancelAnimationFrame(frame)
-        window.clearTimeout(timer)
-      }
+      return
     }
+    // A freshly opened room is bottom-aligned by CSS while its tail fits the
+    // viewport; wait for the switch paint before forcing a layout read.
     let frame = 0
     const firstFrame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => scrollToBottom('auto'))
@@ -76,7 +96,14 @@ export function useStickyScroll(
       cancelAnimationFrame(frame)
       window.clearTimeout(timer)
     }
-  }, [resetKey, messageCount, lastFromSelf, initialAnchorId, scrollToBottom])
+  }, [
+    resetKey,
+    messageCount,
+    lastFromSelf,
+    lastMessageId,
+    initialAnchorId,
+    scrollToBottom,
+  ])
 
   const hasMessages = messageCount > 0
   useEffect(() => {
@@ -123,5 +150,5 @@ export function useStickyScroll(
     setAtBottom(near)
   }, [])
 
-  return { scrollRef, atBottom, handleScroll, scrollToBottom }
+  return { scrollRef, bottomRef, atBottom, handleScroll, scrollToBottom }
 }

@@ -162,10 +162,11 @@ function DmMessageRow({
 export function DmMessageList({ member, messages, identityId }: DmMessageListProps) {
   const lastMessage = messages[messages.length - 1]
   const lastFromSelf = lastMessage?.senderId === identityId
-  const { scrollRef, atBottom, handleScroll, scrollToBottom } = useStickyScroll(
+  const { scrollRef, bottomRef, atBottom, handleScroll, scrollToBottom } = useStickyScroll(
     member.id,
     messages.length,
     lastFromSelf,
+    lastMessage?.id ?? null,
   )
 
   const rows: ReactNode[] = []
@@ -217,7 +218,10 @@ export function DmMessageList({ member, messages, identityId }: DmMessageListPro
             </div>
           </div>
         ) : (
-          <div className="flex flex-col pb-3">{rows}</div>
+          <div className="flex flex-col pb-3">
+            {rows}
+            <div ref={bottomRef} aria-hidden="true" className="h-px w-full shrink-0" />
+          </div>
         )}
       </div>
       {!atBottom && messages.length > 0 && (

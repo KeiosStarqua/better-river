@@ -117,10 +117,11 @@ export function MessageList({
       : null
   const lastMessage = messages[messages.length - 1]
   const lastFromSelf = lastMessage?.authorId === identityId
-  const { scrollRef, atBottom, handleScroll, scrollToBottom } = useStickyScroll(
+  const { scrollRef, bottomRef, atBottom, handleScroll, scrollToBottom } = useStickyScroll(
     roomId,
     messages.length,
     lastFromSelf,
+    lastMessage?.id ?? null,
     deepLinkTargetId,
   )
   const [highlightedId, setHighlightedId] = useState<string | null>(null)
@@ -366,6 +367,7 @@ export function MessageList({
               </div>
             )}
             {rows}
+            <div ref={bottomRef} aria-hidden="true" className="h-px w-full shrink-0" />
           </div>
         )}
       </div>

@@ -167,7 +167,9 @@ Turborepo + pnpm workspace for the TanStack Start (React + Vite + Tailwind v4) r
 
 - Jump-to-latest clears message-id URL hash (2026-12-31): on `#/room/4uNUKFzZ…/#jMw1wZ7Eu89`, clicking `jump-to-latest` changed the iframe URL to `#/room/4uNUKFzZ…` with no message id (headless Chromium against published origin + local node). `pnpm --filter @better-river/web typecheck` and build pass; deployed with `fdev website update apps/web/dist/client --key better-river` (contract id unchanged `HY5…`, served `assets/index-ZTKriIlp.js` 200).
 
-- `usehooks-ts` 3.1.1 installed in `apps/web` (`usehooks.com` hook library, React 19 compatible); dependency-only, no hooks migrated yet. Existing hooks stay (`use-long-press.ts`, `use-sticky-scroll.ts`, `translation/use-message-translation.ts`). `pnpm --filter @better-river/web typecheck` and build pass, deployed (asset hash unchanged `assets/index-ZTKriIlp.js`, 200).
+- `usehooks-ts` 3.1.1 installed in `apps/web` (`usehooks.com` hook library, React 19 compatible); `use-sticky-scroll.ts` uses its `useIntersectionObserver` and `useIsomorphicLayoutEffect`. Other existing hooks stay (`use-long-press.ts`, `translation/use-message-translation.ts`).
+
+- Message auto-scroll while scrolled up fix (2026-12-31): `useStickyScroll` now takes the last message id and only honors the self-send pin when the last message itself is new (an older self message / pending outbox staying last no longer yanks a scrolled-up reader down); MessageList/DmMessageList add a bottom sentinel observed with `useIntersectionObserver` (`rootMargin` bottom 96px, `root` = scroll container). `pnpm --filter @better-river/web typecheck` and build pass; dev-origin headless Chromium check: at bottom → incoming message scrolls to `max`; scrolled up (`top=0`, jump button shown) → incoming message leaves `top=0`; near bottom (60px) stays at-bottom; no page errors. Deployed with `fdev website update apps/web/dist/client --key better-river` (contract id unchanged `HY5…`, served `assets/index-jxSEiLaX.js` 200). DM/mobile not re-run separately.
 
 ## Child DOX Index
 
