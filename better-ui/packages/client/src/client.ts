@@ -179,6 +179,8 @@ export const bridgeApi = {
     JSON.parse(
       await (await openBridge()).create_identity(roomId, nickname ?? null),
     ) as { id: string; name: string },
+  inviteIdentity: async (roomId: string, identityId: string) =>
+    (await openBridge()).invite_identity(roomId, identityId),
   renameIdentity: async (roomId: string, nickname: string) =>
     (await openBridge()).rename_identity(roomId, nickname),
   exportIdentity: async (roomId: string) =>

@@ -353,6 +353,7 @@ export interface AppStore {
   switchIdentity: (identityId: string) => Promise<boolean>
   switchIdentityForRoom: (roomId: string, identityId: string) => Promise<boolean>
   createIdentity: (displayName?: string) => Promise<string | null>
+  inviteIdentity: (identityId: string) => Promise<boolean>
   renameIdentity: (displayName: string) => Promise<boolean>
   exportIdentity: () => Promise<string | null>
   previewIdentityToken: (token: string) => Promise<BridgeIdentityPreview>
@@ -1405,6 +1406,23 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     }
   }, [refresh])
 
+  const inviteIdentity = useCallback(async (identityId: string): Promise<boolean> => {
+    const roomId = activeRoomRef.current
+    if (!roomId) {
+      toast.error('Open a room before inviting an identity.')
+      return false
+    }
+    try {
+      await bridgeApi.inviteIdentity(roomId, identityId)
+      refresh()
+      return true
+    } catch (err) {
+      toast.error(`Could not invite identity: ${errorMessage(err)}`)
+      refresh()
+      return false
+    }
+  }, [refresh])
+
   const exportIdentity = useCallback(async (): Promise<string | null> => {
     const roomId = activeRoomRef.current
     if (!roomId) {
@@ -1532,6 +1550,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       switchIdentity,
       switchIdentityForRoom,
       createIdentity,
+      inviteIdentity,
       renameIdentity,
       exportIdentity,
       previewIdentityToken,
@@ -1611,6 +1630,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       switchIdentity,
       switchIdentityForRoom,
       createIdentity,
+      inviteIdentity,
       renameIdentity,
       exportIdentity,
       previewIdentityToken,

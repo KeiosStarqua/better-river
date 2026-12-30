@@ -2663,6 +2663,13 @@ pub async fn create_identity(room_id: String, nickname: Option<String>) -> Resul
 }
 
 #[wasm_bindgen]
+pub async fn invite_identity(room_id: String, identity_id: String) -> Result<(), JsValue> {
+    identity::invite_identity_impl(&room_id, &identity_id)
+        .await
+        .map_err(|e| JsValue::from_str(&e))
+}
+
+#[wasm_bindgen]
 pub async fn rename_identity(room_id: String, nickname: String) -> Result<(), JsValue> {
     identity::rename_identity_impl(&room_id, &nickname)
         .await

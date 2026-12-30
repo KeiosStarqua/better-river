@@ -693,6 +693,100 @@ pub(crate) async fn switch_identity_impl(
     Ok(())
 }
 
+struct InviteGrant {
+    delta: ChatRoomStateV1Delta,
+    next_state: ChatRoomStateV1,
+    authorized_member: AuthorizedMember,
+    member_info: AuthorizedMemberInfo,
+    invite_chain: Vec<AuthorizedMember>,
+    invitation_secrets: BTreeMap<u32, [u8; 32]>,
+}
+
+fn build_invite_grant(
+    room: &RoomRecord,
+    inviter_sk: &SigningKey,
+    target_sk: &SigningKey,
+    name: &str,
+    member_info_version: u32,
+) -> Result<InviteGrant, String> {
+    let owner = room.owner_vk;
+    let inviter_vk = inviter_sk.verifying_key();
+    let target_vk = target_sk.verifying_key();
+    let params = room.room_params();
+    let member = Member {
+        owner_member_id: owner.into(),
+        invited_by: inviter_vk.into(),
+        member_vk: target_vk,
+    };
+    let authorized_member = AuthorizedMember::new(member, inviter_sk);
+    let sealed_nickname = private::seal_invitee_nickname(
+        &room.room_state,
+        &owner,
+        target_sk,
+        &room.secrets(),
+        name,
+    )
+    .ok_or_else(|| {
+        "This room's secret isn't available here yet, so this identity can't be added. Try again in a moment.".to_string()
+    })?;
+    let target_id = MemberId::from(&target_vk);
+    let member_info = AuthorizedMemberInfo::new_with_member_key(
+        MemberInfo {
+            member_id: target_id,
+            version: member_info_version,
+            preferred_nickname: sealed_nickname,
+            deputies: vec![],
+            kem_public_key: river_core::pq_kem::published_kem_public_key(target_sk),
+        },
+        target_sk,
+    );
+    let join_event = AuthorizedMessageV1::new(
+        MessageV1 {
+            room_owner: MemberId::from(&owner),
+            author: target_id,
+            content: RoomMessageBody::join_event(),
+            time: private::now_signed(),
+        },
+        target_sk,
+    );
+    let delta = ChatRoomStateV1Delta {
+        members: Some(MembersDelta::new(vec![authorized_member.clone()])),
+        member_info: Some(vec![member_info.clone()]),
+        recent_messages: Some(vec![join_event]),
+        ..Default::default()
+    };
+    let mut next_state = room.room_state.clone();
+    next_state
+        .apply_delta(&room.room_state, &params, &Some(delta.clone()))
+        .map_err(|e| format!("could not add this identity: {e}"))?;
+    if !next_state
+        .members
+        .members
+        .iter()
+        .any(|m| m.member.member_vk == target_vk)
+    {
+        return Err("Your current identity isn't accepted as a member here, so it can't add this identity.".into());
+    }
+    let invite_chain = next_state
+        .members
+        .get_invite_chain(&authorized_member, &params)
+        .unwrap_or_default();
+    let invitation_secrets: BTreeMap<u32, [u8; 32]> =
+        if room.room_state.configuration.configuration.privacy_mode == PrivacyMode::Private {
+            room.secrets().into_iter().collect()
+        } else {
+            BTreeMap::new()
+        };
+    Ok(InviteGrant {
+        delta,
+        next_state,
+        authorized_member,
+        member_info,
+        invite_chain,
+        invitation_secrets,
+    })
+}
+
 pub(crate) async fn create_identity_impl(
     room_id: &str,
     requested_name: Option<String>,
@@ -762,70 +856,15 @@ pub(crate) async fn create_identity_impl(
         return Err("Couldn't create a new identity. Try again.".into());
     }
 
-    let member = Member {
-        owner_member_id: owner.into(),
-        invited_by: inviter_vk.into(),
-        member_vk: new_vk,
-    };
-    let authorized_member = AuthorizedMember::new(member, &inviter_sk);
-    let sealed_nickname = private::seal_invitee_nickname(
-        &current.room_state,
-        &owner,
-        &new_sk,
-        &current.secrets(),
-        &name,
-    )
-    .ok_or_else(|| {
-        "This room's secret isn't available here yet, so a new identity can't be added. Try again in a moment.".to_string()
-    })?;
+    let InviteGrant {
+        delta,
+        next_state,
+        authorized_member,
+        member_info,
+        invite_chain,
+        invitation_secrets,
+    } = build_invite_grant(&current, &inviter_sk, &new_sk, &name, 0)?;
     let new_id = MemberId::from(&new_vk);
-    let member_info = AuthorizedMemberInfo::new_with_member_key(
-        MemberInfo {
-            member_id: new_id,
-            version: 0,
-            preferred_nickname: sealed_nickname,
-            deputies: vec![],
-            kem_public_key: river_core::pq_kem::published_kem_public_key(&new_sk),
-        },
-        &new_sk,
-    );
-    let join_event = AuthorizedMessageV1::new(
-        MessageV1 {
-            room_owner: MemberId::from(&owner),
-            author: new_id,
-            content: RoomMessageBody::join_event(),
-            time: private::now_signed(),
-        },
-        &new_sk,
-    );
-    let delta = ChatRoomStateV1Delta {
-        members: Some(MembersDelta::new(vec![authorized_member.clone()])),
-        member_info: Some(vec![member_info.clone()]),
-        recent_messages: Some(vec![join_event]),
-        ..Default::default()
-    };
-    let mut next_state = current.room_state.clone();
-    next_state
-        .apply_delta(&current.room_state, &params, &Some(delta.clone()))
-        .map_err(|e| format!("could not add the new identity: {e}"))?;
-    if !next_state
-        .members
-        .members
-        .iter()
-        .any(|m| m.member.member_vk == new_vk)
-    {
-        return Err("Your current identity isn't accepted as a member here, so it can't create a new identity.".into());
-    }
-    let invite_chain = next_state
-        .members
-        .get_invite_chain(&authorized_member, &params)
-        .unwrap_or_default();
-    let invitation_secrets: BTreeMap<u32, [u8; 32]> =
-        if config.privacy_mode == PrivacyMode::Private {
-            current.secrets().into_iter().collect()
-        } else {
-            BTreeMap::new()
-        };
 
     // Keep the current identity (and its sent DMs) before switching.
     let current_copy = identity_copy(&current);
@@ -858,6 +897,131 @@ pub(crate) async fn create_identity_impl(
         "name": name,
     })
     .to_string())
+}
+
+pub(crate) async fn invite_identity_impl(
+    room_id: &str,
+    identity_id: &str,
+) -> Result<(), String> {
+    let owner = parse_room_id(room_id)?;
+    let (current, target_vk, mut target_record) = STATE.with(|s| {
+        let s = s.borrow();
+        let room = s
+            .rooms
+            .get(&owner.to_bytes())
+            .cloned()
+            .ok_or_else(|| "That room is no longer in your list.".to_string())?;
+        let kept = s.kept.get(&owner.to_bytes()).map(Vec::as_slice).unwrap_or(&[]);
+        let (target_vk, target_record) =
+            candidate_identity_record(&room, kept, identity_id).ok_or_else(|| {
+                "That identity is no longer available. Reopen Switch identity to refresh."
+                    .to_string()
+            })?;
+        Ok::<(RoomRecord, VerifyingKey, RoomRecord), String>((
+            room,
+            target_vk,
+            target_record,
+        ))
+    })?;
+    let inviter_sk = current
+        .self_sk
+        .clone()
+        .ok_or_else(|| "This browser doesn't hold the signing key for this room.".to_string())?;
+    let inviter_vk = inviter_sk.verifying_key();
+    let target_sk = target_record
+        .self_sk
+        .clone()
+        .ok_or_else(|| "This browser doesn't hold the signing key for that identity.".to_string())?;
+    if target_vk == inviter_vk {
+        return Err("That identity is already the current identity.".into());
+    }
+    if identity_in_room(&current, &target_vk) {
+        return Err("That identity is already in this room.".into());
+    }
+    let params = current.room_params();
+    let self_id = MemberId::from(&inviter_vk);
+    let target_id = MemberId::from(&target_vk);
+    let banned = current.room_state.members.banned_member_ids(
+        &current.room_state.ban_evidence,
+        &current.room_state.bans,
+        &current.room_state.member_info,
+        &params,
+    );
+    if banned.contains(&self_id) {
+        return Err(
+            "Your current identity is banned from this room, so it can't invite another identity."
+                .into(),
+        );
+    }
+    if banned.contains(&target_id) {
+        return Err("That identity is banned from this room.".into());
+    }
+    let inviter_is_member = inviter_vk == owner
+        || current
+            .room_state
+            .members
+            .members
+            .iter()
+            .any(|m| m.member.member_vk == inviter_vk);
+    if !inviter_is_member {
+        return Err("Your current identity isn't a member of this room, so it can't invite another identity. Switch to a member identity first.".into());
+    }
+    let config = &current.room_state.configuration.configuration;
+    if current.room_state.members.members.len() >= config.max_members {
+        return Err("This room is full, so another identity can't be added right now.".into());
+    }
+    let candidate = target_record
+        .self_nickname
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| nickname::generate_default_nickname(&target_vk));
+    let name = match validate_name(&current, &candidate, Some(target_id)) {
+        Ok(name) => name,
+        Err(err) => {
+            let fallback = nickname::generate_default_nickname(&target_vk);
+            validate_name(&current, &fallback, Some(target_id)).map_err(|_| err)?
+        }
+    };
+    let canonical_version = current
+        .room_state
+        .member_info
+        .canonical(target_id)
+        .map(|info| info.member_info.version);
+    let cached_version = target_record
+        .self_member_info
+        .as_ref()
+        .filter(|info| info.member_info.member_id == target_id)
+        .map(|info| info.member_info.version);
+    let next_version = canonical_version
+        .into_iter()
+        .chain(cached_version)
+        .max()
+        .map_or(Ok(0), |version| {
+            version
+                .checked_add(1)
+                .ok_or_else(|| "This identity's name record can't be updated right now.".to_string())
+        })?;
+    let grant = build_invite_grant(&current, &inviter_sk, &target_sk, &name, next_version)?;
+
+    target_record.self_vk = Some(target_vk);
+    target_record.self_sk = Some(target_sk);
+    target_record.self_authorized_member = Some(grant.authorized_member.clone());
+    target_record.invite_chain = grant.invite_chain.clone();
+    target_record.self_member_info = Some(grant.member_info.clone());
+    target_record.self_nickname = Some(name);
+    target_record.invitation_secrets = grant.invitation_secrets.clone();
+    write_kept(&owner, &target_vk, &target_record).await?;
+    compact_upsert_kept(&owner, target_record);
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        if let Some(room) = s.rooms.get_mut(&owner.to_bytes()) {
+            room.room_state = grant.next_state;
+            room.rebuild_private_actions();
+        }
+    });
+    save_and_publish_room(&owner, Some(grant.delta)).await;
+    notify_change();
+    Ok(())
 }
 
 pub(crate) async fn rename_identity_impl(

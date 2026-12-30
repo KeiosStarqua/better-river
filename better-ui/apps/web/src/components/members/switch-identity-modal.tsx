@@ -3,6 +3,7 @@ import {
   CopyIcon,
   PlusIcon,
   UploadSimpleIcon,
+  UserPlusIcon,
   UsersIcon,
   WarningCircleIcon,
 } from '@phosphor-icons/react'
@@ -93,6 +94,14 @@ export function SwitchIdentityModal() {
     if (!ok) return
     toast.success(`Switched to ${displayName}`)
     close()
+  }
+
+  const handleInvite = async (identityId: string, displayName: string) => {
+    setBusy(identityId)
+    const ok = await store.inviteIdentity(identityId)
+    setBusy(null)
+    if (!ok) return
+    toast.success(`Invited ${displayName} to the room`)
   }
 
   const handleRename = async (event: FormEvent) => {
@@ -245,17 +254,34 @@ export function SwitchIdentityModal() {
                       </p>
                     </div>
                     {!current ? (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={busy !== null}
-                        data-testid={`switch-identity-${identity.id}`}
-                        onClick={() =>
-                          void handleSwitch(identity.id, identity.displayName)
-                        }
-                      >
-                        Switch
-                      </Button>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {!identity.isMember ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={busy !== null}
+                            className="gap-1.5"
+                            data-testid={`invite-identity-${identity.id}`}
+                            onClick={() =>
+                              void handleInvite(identity.id, identity.displayName)
+                            }
+                          >
+                            <UserPlusIcon className="size-3.5" aria-hidden="true" />
+                            {busy === identity.id ? 'Inviting…' : 'Invite'}
+                          </Button>
+                        ) : null}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={busy !== null}
+                          data-testid={`switch-identity-${identity.id}`}
+                          onClick={() =>
+                            void handleSwitch(identity.id, identity.displayName)
+                          }
+                        >
+                          Switch
+                        </Button>
+                      </div>
                     ) : null}
                   </div>
                 )
