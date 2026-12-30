@@ -101,7 +101,7 @@ Default section order:
 
 - Local `main` is upstream River `3297e0df` (merged 2026-12-29 in `62f3126a`, originally forked at `6723514b`) plus the Better River changes on top. Remote `upstream` = https://github.com/freenet/river.git (fetch only; push URL is disabled). There is no own `origin` yet.
 - Pull new River logic with `git fetch upstream main && git merge upstream/main`. Resolve conflicts keeping Better River branding/contract ids, and never modify the committed WASMs.
-- **Check River upstream regularly** (at the start of every task/session and at least once a day): run `git fetch upstream main && git log --oneline main..upstream/main` (plus `git diff --stat main...upstream/main` when commits exist). If River changed any code or logic Better River uses, bring it into Better River immediately via merge/port rather than letting divergence accumulate.
+- **Update from River upstream regularly** (at the start of every task/session and at least once a day): fetch `https://github.com/freenet/river.git` `main` and merge it into the current repo (`git fetch upstream main && git merge upstream/main`) to keep the latest River backend code (`common/`, `contracts/`, `delegates/` and committed WASMs). Before merging, run `git log --oneline main..upstream/main` and `git diff --stat main...upstream/main` when commits exist. If River changed any code or logic Better River uses, bring it in immediately rather than letting divergence accumulate; resolve conflicts keeping Better River branding/contract ids and never rebuild the committed WASMs.
 
 ### River project overview
 
