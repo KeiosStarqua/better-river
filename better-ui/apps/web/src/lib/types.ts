@@ -36,6 +36,8 @@ export interface DmMessage {
   state?: SendState
   kind?: 'text' | 'invite' | 'invite_sent'
   invite?: import('@better-river/client').BridgeDmInvite | null
+  /** Set locally when a skewed sender timestamp was replaced by arrival time. */
+  timeClamped?: boolean
 }
 
 export interface DmThread {

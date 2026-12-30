@@ -14,7 +14,11 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@better-river/ui/components/dropdown-menu'
-import { dayKey, formatDateTime, formatTime } from '#/lib/format'
+import {
+  dayKey,
+  formatMessageDateTime,
+  formatMessageTime,
+} from '#/lib/format'
 import { useMessageTranslation } from '#/lib/translation'
 import { useLongPress } from '#/lib/use-long-press'
 import type { DmMessage, Member } from '#/lib/types'
@@ -72,9 +76,9 @@ function DmMessageRow({
         >
           <time
             dateTime={new Date(message.timestamp).toISOString()}
-            title={formatDateTime(message.timestamp)}
+            title={formatMessageDateTime(message.timestamp, message.timeClamped)}
           >
-            {formatTime(message.timestamp)}
+            {formatMessageTime(message.timestamp, message.timeClamped)}
           </time>
         </div>
       </div>
@@ -127,9 +131,9 @@ function DmMessageRow({
         )}
         <time
           dateTime={new Date(message.timestamp).toISOString()}
-          title={formatDateTime(message.timestamp)}
+          title={formatMessageDateTime(message.timestamp, message.timeClamped)}
         >
-          {formatTime(message.timestamp)}
+          {formatMessageTime(message.timestamp, message.timeClamped)}
         </time>
       </div>
       {menuOpen ? (

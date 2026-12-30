@@ -23,7 +23,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@better-river/ui/components/dropdown-menu'
-import { avatarStyle, formatDateTime, formatTime, initials } from '#/lib/format'
+import {
+  avatarStyle,
+  formatMessageDateTime,
+  formatMessageTime,
+  initials,
+} from '#/lib/format'
 import type { AppStore } from '#/lib/store'
 import {
   IMPERSONATION_WARNING_GLYPH,
@@ -239,7 +244,7 @@ function ChatMessageItem({
       {...longPress}
       aria-busy={message.state === 'sending' || undefined}
       data-copy-author={message.authorName}
-      data-copy-time={formatTime(message.timestamp)}
+      data-copy-time={formatMessageTime(message.timestamp, message.timeClamped)}
       data-copy-group={groupKey}
       data-copy-text={message.body}
       data-copy-quote-author={message.replyTo?.authorName}
@@ -270,10 +275,10 @@ function ChatMessageItem({
         <div className="w-9 shrink-0 pt-0.5 text-right">
           <time
             dateTime={new Date(message.timestamp).toISOString()}
-            title={formatDateTime(message.timestamp)}
+            title={formatMessageDateTime(message.timestamp, message.timeClamped)}
             className="text-[11px] leading-5 text-text-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
           >
-            {formatTime(message.timestamp)}
+            {formatMessageTime(message.timestamp, message.timeClamped)}
           </time>
         </div>
       ) : author ? (
@@ -373,10 +378,10 @@ function ChatMessageItem({
             ) : null}
             <time
               dateTime={new Date(message.timestamp).toISOString()}
-              title={formatDateTime(message.timestamp)}
+              title={formatMessageDateTime(message.timestamp, message.timeClamped)}
               className="text-[12px] text-text-muted"
             >
-              {formatTime(message.timestamp)}
+              {formatMessageTime(message.timestamp, message.timeClamped)}
             </time>
           </div>
         )}

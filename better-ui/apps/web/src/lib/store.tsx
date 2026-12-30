@@ -23,6 +23,7 @@ import {
   type BridgeSnapshot,
   type BridgeViewedRoom,
 } from '@better-river/client'
+import { clampMessageTimes } from './message-time'
 import { installCopySelectionHandler } from './copy-selection'
 import { clearDraftsForRoom, updateDraft } from './drafts'
 import { applyOptimisticReaction, reconcileMessagesByRoom } from './reactions'
@@ -163,7 +164,7 @@ function applySnapshotToState(
       ...room
     } = bridgeRoom
     rooms.push(room as Room)
-    messagesByRoom[room.id] = messages
+    messagesByRoom[room.id] = clampMessageTimes(room.id, messages)
     membersByRoom[room.id] = members
     identitiesByRoom[room.id] = identities ?? []
   }
@@ -191,15 +192,18 @@ function applySnapshotToState(
     roomId: thread.roomId,
     roomName: thread.roomName ?? null,
     memberId: thread.memberId,
-    messages: thread.messages.map((message) => ({
-      id: message.id,
-      senderId: message.senderId,
-      body: message.body,
-      timestamp: message.timestamp,
-      state: 'sent' as const,
-      kind: message.kind,
-      invite: message.invite,
-    })),
+    messages: clampMessageTimes(
+      `dm:${thread.roomId}`,
+      thread.messages.map((message) => ({
+        id: message.id,
+        senderId: message.senderId,
+        body: message.body,
+        timestamp: message.timestamp,
+        state: 'sent' as const,
+        kind: message.kind,
+        invite: message.invite,
+      })),
+    ),
     unreadCount: thread.unreadCount ?? 0,
     lastActivityAt: thread.lastActivityAt,
     archived: thread.archived ?? false,
@@ -229,6 +233,20 @@ function applySnapshotToState(
     rooms[0] ??
     null
   const identity = identityForRoom(activeRoom)
+  const viewedRoom = snapshot.viewedRoom
+    ? {
+        ...snapshot.viewedRoom,
+        room: snapshot.viewedRoom.room
+          ? {
+              ...snapshot.viewedRoom.room,
+              messages: clampMessageTimes(
+                `viewed:${snapshot.viewedRoom.room.id}`,
+                snapshot.viewedRoom.room.messages,
+              ),
+            }
+          : snapshot.viewedRoom.room,
+      }
+    : null
 
   return {
     rooms,
@@ -251,7 +269,7 @@ function applySnapshotToState(
       read: mention.read,
     })),
     identity,
-    viewedRoom: snapshot.viewedRoom ?? null,
+    viewedRoom,
     archivedRooms: snapshot.archivedRooms ?? { status: 'idle', error: null, offers: [] },
   }
 }

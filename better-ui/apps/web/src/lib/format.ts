@@ -39,6 +39,18 @@ export function formatDateTime(ts: number): string {
   })} ${formatTime(ts)}`
 }
 
+export function formatMessageTime(ts: number, clamped?: boolean): string {
+  const time = formatTime(ts)
+  return clamped ? `~${time}` : time
+}
+
+export function formatMessageDateTime(ts: number, clamped?: boolean): string {
+  const full = formatDateTime(ts)
+  return clamped
+    ? `${full} (sender's clock may be ahead of yours — showing arrival time)`
+    : full
+}
+
 function startOfDay(date: Date): number {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
 }

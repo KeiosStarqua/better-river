@@ -62,6 +62,8 @@ export interface Message {
   mentions?: string[]
   state?: SendState
   error?: string | null
+  /** Set locally when a skewed sender timestamp was replaced by arrival time. */
+  timeClamped?: boolean
 }
 
 export interface Room {

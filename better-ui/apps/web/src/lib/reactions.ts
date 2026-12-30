@@ -84,6 +84,7 @@ function sameMessage(a: Message, b: Message): boolean {
     a.authorHue !== b.authorHue ||
     a.body !== b.body ||
     a.timestamp !== b.timestamp ||
+    (a.timeClamped ?? false) !== (b.timeClamped ?? false) ||
     a.kind !== b.kind ||
     a.state !== b.state ||
     (a.error ?? null) !== (b.error ?? null) ||
