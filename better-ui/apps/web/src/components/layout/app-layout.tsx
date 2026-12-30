@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   ArrowsClockwiseIcon,
@@ -10,6 +10,7 @@ import {
 import { Button } from '@better-river/ui/components/button'
 import { cn } from '@better-river/ui/lib/utils'
 import { useAppStore } from '#/lib/store'
+import { startVersionWatch } from '#/lib/version-check'
 import { RoomsRail } from './rooms-rail'
 import { MembersPanel } from '#/components/members/members-panel'
 
@@ -19,6 +20,12 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const store = useAppStore()
   const { mobileView, membersPanelOpen, setMobileView, activeRoomId, activeDmMemberId } =
     store
+  const [updateAvailable, setUpdateAvailable] = useState(false)
+
+  useEffect(
+    () => startVersionWatch(() => setUpdateAvailable(true)),
+    [],
+  )
 
   const isConversation =
     pathname.startsWith('/room/') || pathname.startsWith('/dm/')
@@ -105,6 +112,29 @@ export function AppLayout({ children }: { children: ReactNode }) {
               {store.connectionError}
             </p>
           ) : null}
+        </div>
+      )}
+      {updateAvailable && (
+        <div
+          role="status"
+          data-testid="update-available-notice"
+          className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-accent-soft px-3 py-2 sm:gap-3 sm:px-4"
+        >
+          <p className="min-w-48 flex-1 text-sm text-text">
+            <span className="font-semibold">New version available.</span>{' '}
+            Reload the page to update Better River.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            onClick={() => window.location.reload()}
+            data-testid="update-available-reload"
+          >
+            <ArrowsClockwiseIcon className="size-4" aria-hidden="true" />
+            Reload page
+          </Button>
         </div>
       )}
       <div className="flex min-h-0 flex-1 overflow-hidden">
