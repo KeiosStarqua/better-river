@@ -79,11 +79,15 @@ function PublicRoomPage() {
     join,
     selectRoom,
     setMobileView,
+    connectionStatus,
   } = store
   const [joining, setJoining] = useState(false)
 
   useEffect(() => {
     if (!roomParam) return
+    // The bridge drops requests sent before its WebSocket is open ("not connected");
+    // wait for the node connection so a direct load/reload doesn't flash "Room not found".
+    if (connectionStatus !== 'connected') return
     let cancelled = false
     void openPublicRoom(roomParam).then((result) => {
       if (cancelled || !result.joined || !result.roomId) return
@@ -94,7 +98,7 @@ function PublicRoomPage() {
     return () => {
       cancelled = true
     }
-  }, [roomParam, openPublicRoom, navigate, selectRoom, setMobileView])
+  }, [roomParam, connectionStatus, openPublicRoom, navigate, selectRoom, setMobileView])
 
   const close = () => {
     closePublicRoom()
