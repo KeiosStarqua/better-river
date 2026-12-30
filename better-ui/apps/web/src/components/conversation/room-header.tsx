@@ -133,14 +133,14 @@ export function RoomHeader({ room }: { room: Room }) {
             <button
               type="button"
               data-testid="edit-room-button"
-              aria-label="Edit room"
+              aria-label={room.isOwner ? 'Edit room' : 'Edit topic'}
               onClick={() => updateUi({ editRoomId: room.id })}
               className={headerIconButtonClass}
             >
               <PencilIcon className="size-4" aria-hidden="true" />
             </button>
           </TooltipTrigger>
-          <TooltipContent>Edit room</TooltipContent>
+          <TooltipContent>{room.isOwner ? 'Edit room' : 'Edit topic'}</TooltipContent>
         </Tooltip>
 
         <Tooltip>

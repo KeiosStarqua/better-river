@@ -283,7 +283,7 @@ function RoomRow({
             onSelect={() => store.updateUi({ editRoomId: room.id })}
           >
             <PencilSimpleIcon className="size-4" aria-hidden="true" />
-            Edit room
+            {room.isOwner ? 'Edit room' : 'Edit topic'}
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={() => store.updateUi({ notificationRoomId: room.id })}

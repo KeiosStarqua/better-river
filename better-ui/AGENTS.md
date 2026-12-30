@@ -129,6 +129,8 @@ Turborepo + pnpm workspace for the TanStack Start (React + Vite + Tailwind v4) r
 
 - Newcomer sponsor parity (2026-12-30): `node --test test/*.test.mjs` (47 pass, incl. new `test/sponsor.test.mjs`), `pnpm --filter @better-river/web typecheck`, `pnpm --filter @better-river/web build`, and `pnpm build:bridge` (pueue rust) pass; deployed with `fdev website update apps/web/dist/client --key better-river` (contract id `HY5…` unchanged, served `assets/index-WuQGKj-c.js` 200). Headless Chromium 1440×900 against published origin + local node (Freeworld room): waiting prompt shows "3 newcomers waiting for a sponsor" with Sponsor buttons + Jump to message, separate `NEWCOMERS 3` group, `NEW · SPONSOR` chips on newcomer rows and message authors, Members count 1 excludes newcomers; no stray headless browsers left. Actual click-sponsorship/pending/retry path was not exercised in-browser (would mutate the real room).
 
+- Edit room permissions UX (2026-12-30): non-owner rooms no longer show the owner-only fields (name/description/privacy/admission/member limit) that failed with "only the room owner can change room details"; the header pencil and rail menu now read "Edit topic" and open a topic-only dialog that saves the local topic (`updateRoom(room.id, { topic })`), while owners keep the full "Edit room" dialog with clearer local-vs-published copy. `pnpm --filter @better-river/web typecheck`, `pnpm --filter @better-river/web build`, `impeccable detect --json --changed` (0 findings) pass; deployed with `fdev website update apps/web/dist/client --key better-river` (contract id `HY5…` unchanged, served `assets/index-CH2nd3xq.js` 200). Live browser click-through skipped (would change real rooms).
+
 ## Child DOX Index
 
 None.

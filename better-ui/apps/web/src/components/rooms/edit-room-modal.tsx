@@ -10,6 +10,8 @@ import {
   DialogTitle,
 } from '@better-river/ui/components/dialog'
 import { Button } from '@better-river/ui/components/button'
+import { Input } from '@better-river/ui/components/input'
+import { Label } from '@better-river/ui/components/label'
 import { useAppStore } from '#/lib/store'
 import type { Room } from '#/lib/types'
 import { avatarStyle, initials } from '#/lib/format'
@@ -83,8 +85,8 @@ function EditRoomForm({ room, onClose }: { room: Room; onClose: () => void }) {
       </div>
 
       <p className="rounded-lg border border-border bg-surface/40 px-3 py-2 text-xs text-text-muted">
-        Name, description, privacy, admission and member limit are published to
-        Freenet for the room owner. Topic is kept locally.
+        Room details are published to Freenet. Topic is a local note kept on
+        this device.
       </p>
 
       {values.privacy === 'private' &&
@@ -122,6 +124,57 @@ function EditRoomForm({ room, onClose }: { room: Room; onClose: () => void }) {
   )
 }
 
+function EditTopicForm({ room, onClose }: { room: Room; onClose: () => void }) {
+  const store = useAppStore()
+  const [topic, setTopic] = useState(room.topic ?? '')
+  const [saving, setSaving] = useState(false)
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (saving) return
+    setSaving(true)
+    const ok = await store.updateRoom(room.id, { topic: topic.trim() })
+    setSaving(false)
+    if (!ok) return
+    toast.success('Topic updated')
+    onClose()
+  }
+
+  return (
+    <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="edit-room-topic">
+          Topic <span className="font-normal text-text-muted">(optional)</span>
+        </Label>
+        <Input
+          id="edit-room-topic"
+          value={topic}
+          onChange={(event) => setTopic(event.target.value)}
+          placeholder="A short note pinned at the top of the room"
+          autoComplete="off"
+          data-testid="edit-room-topic-input"
+        />
+      </div>
+
+      <p className="rounded-lg border border-border bg-surface/40 px-3 py-2 text-xs text-text-muted">
+        Only you see this note; it is kept on this device. Room name,
+        description and access rules are managed by the room owner.
+      </p>
+
+      <DialogFooter>
+        <DialogClose asChild>
+          <Button type="button" variant="outline">
+            Cancel
+          </Button>
+        </DialogClose>
+        <Button type="submit" disabled={saving} data-testid="edit-room-save">
+          {saving ? 'Saving…' : 'Save topic'}
+        </Button>
+      </DialogFooter>
+    </form>
+  )
+}
+
 export function EditRoomModal() {
   const store = useAppStore()
   const room = store.ui.editRoomId
@@ -129,6 +182,8 @@ export function EditRoomModal() {
     : null
 
   if (!room) return null
+
+  const isOwner = room.isOwner === true
 
   function close() {
     store.updateUi({ editRoomId: null })
@@ -141,12 +196,18 @@ export function EditRoomModal() {
         data-testid="edit-room-modal"
       >
         <DialogHeader>
-          <DialogTitle>Edit room</DialogTitle>
+          <DialogTitle>{isOwner ? 'Edit room' : 'Edit topic'}</DialogTitle>
           <DialogDescription>
-            Update the name, description, and access rules for this room.
+            {isOwner
+              ? 'Update the name, description, and access rules for this room.'
+              : 'Add a local note pinned at the top of this room.'}
           </DialogDescription>
         </DialogHeader>
-        <EditRoomForm key={room.id} room={room} onClose={close} />
+        {isOwner ? (
+          <EditRoomForm key={room.id} room={room} onClose={close} />
+        ) : (
+          <EditTopicForm key={room.id} room={room} onClose={close} />
+        )}
       </DialogContent>
     </Dialog>
   )
