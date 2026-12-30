@@ -1,6 +1,5 @@
 import { useCallback, useEffect } from 'react'
-import { createFileRoute, Link } from '@tanstack/react-router'
-import { ArrowLeftIcon, HashIcon } from '@phosphor-icons/react'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { ConversationLoading } from '#/components/conversation/conversation-loading'
 import { MessageInput } from '#/components/conversation/message-input'
 import { MessageList } from '#/components/conversation/message-list'
@@ -23,33 +22,9 @@ function collectMembers(membersByRoom: Record<string, Member[]>): Member[] {
   return [...map.values()]
 }
 
-function RoomNotFound() {
-  return (
-    <div
-      data-testid="room-not-found"
-      className="flex h-full min-h-0 flex-col items-center justify-center gap-2 bg-panel p-6 text-center"
-    >
-      <div className="flex size-12 items-center justify-center rounded-2xl bg-surface text-text-muted">
-        <HashIcon className="size-6" aria-hidden="true" />
-      </div>
-      <h1 className="text-base font-semibold text-text">Room not found</h1>
-      <p className="max-w-sm text-sm text-text-muted">
-        This room doesn’t exist on this node or you haven’t joined it yet.
-      </p>
-      <Link
-        to="/discover"
-        data-testid="room-not-found-back"
-        className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-border bg-panel px-3 py-1.5 text-sm font-medium text-text transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-      >
-        <ArrowLeftIcon className="size-4" aria-hidden="true" />
-        Browse rooms
-      </Link>
-    </div>
-  )
-}
-
 function RoomPage() {
   const { roomId } = Route.useParams()
+  const navigate = useNavigate()
   const store = useAppStore()
   const {
     selectRoom,
@@ -80,9 +55,19 @@ function RoomPage() {
   )
 
   const room = rooms.find((item) => item.id === roomId)
+  // Public rooms the user hasn't joined still open in the read-only viewer.
+  useEffect(() => {
+    if (loaded && !room) {
+      void navigate({ to: '/public-room', search: { room: roomId }, replace: true })
+    }
+  }, [loaded, room, roomId, navigate])
   if (!room) {
-    if (!loaded) return <ConversationLoading variant="room" label="Loading room…" />
-    return <RoomNotFound />
+    return (
+      <ConversationLoading
+        variant="room"
+        label={loaded ? 'Opening public room…' : 'Loading room…'}
+      />
+    )
   }
 
   const messages = messagesByRoom[roomId] ?? []
