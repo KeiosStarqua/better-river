@@ -35,7 +35,9 @@ function LeaveRoomDialog({ room }: { room: Room }) {
       return
     }
     if (wasActive) {
-      void navigate({ to: '/', replace: true })
+      // Wait for the route to change before dropping the leave guard, or
+      // RoomPage's missing-room redirect sends us to the public-room viewer.
+      await navigate({ to: '/', replace: true })
     }
     store.updateUi({ leaveRoomId: null })
   }
