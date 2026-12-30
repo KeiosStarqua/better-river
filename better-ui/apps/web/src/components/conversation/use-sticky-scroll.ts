@@ -4,7 +4,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
  * Keeps a scrollable message list pinned to the bottom on mount / key change and
  * when new messages arrive while the user is at the bottom (or sent a message).
  */
-export function useStickyScroll(resetKey: string, messageCount: number, lastFromSelf: boolean) {
+export function useStickyScroll(
+  resetKey: string,
+  messageCount: number,
+  lastFromSelf: boolean,
+  initialAnchorId?: string | null,
+) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const [atBottom, setAtBottom] = useState(true)
   const atBottomRef = useRef(true)
@@ -12,6 +17,7 @@ export function useStickyScroll(resetKey: string, messageCount: number, lastFrom
   const prevCountRef = useRef(messageCount)
   const savedScrollTopRef = useRef(0)
   const hiddenRef = useRef(false)
+  const handledAnchorRef = useRef<string | null>(null)
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
     const el = scrollRef.current
@@ -34,6 +40,18 @@ export function useStickyScroll(resetKey: string, messageCount: number, lastFrom
       prevCountRef.current = messageCount
       if (grew && (atBottomRef.current || lastFromSelf)) shouldPin = true
     }
+
+    const anchor = initialAnchorId ? document.getElementById(initialAnchorId) : null
+    const anchorKey = initialAnchorId ? `${resetKey}:${initialAnchorId}` : null
+    if (anchor && anchorKey && handledAnchorRef.current !== anchorKey) {
+      handledAnchorRef.current = anchorKey
+      anchor.scrollIntoView({ block: 'center' })
+      const near = el.scrollHeight - el.scrollTop - el.clientHeight < 96
+      atBottomRef.current = near
+      savedScrollTopRef.current = el.scrollTop
+      setAtBottom(near)
+      return
+    }
     if (!shouldPin) return
     scrollToBottom('auto')
     // Layout, web fonts and hydration can settle after the first effect pass.
@@ -43,7 +61,7 @@ export function useStickyScroll(resetKey: string, messageCount: number, lastFrom
       cancelAnimationFrame(frame)
       window.clearTimeout(timer)
     }
-  }, [resetKey, messageCount, lastFromSelf, scrollToBottom])
+  }, [resetKey, messageCount, lastFromSelf, initialAnchorId, scrollToBottom])
 
   const hasMessages = messageCount > 0
   useEffect(() => {

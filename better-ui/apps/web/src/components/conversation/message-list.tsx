@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useRouterState } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ArrowDownIcon, ChatCircleIcon } from '@phosphor-icons/react'
 import { EmptyState } from '@better-river/ui/components/arc/empty-state/empty-state'
 import { dayKey } from '#/lib/format'
+import { messageIdFromHash } from '#/lib/message-link'
 import { useAppStore } from '#/lib/store'
 import type { Member, Message } from '#/lib/types'
 import { DateSeparator } from './date-separator'
@@ -22,15 +24,23 @@ interface MessageListProps {
 
 export function MessageList({ roomId, messages, members, onReply, readOnly }: MessageListProps) {
   const { identity } = useAppStore()
+  const routeHash = useRouterState({ select: (state) => state.location.hash })
+  const deepLinkId = messageIdFromHash(routeHash)
+  const deepLinkTargetId =
+    deepLinkId && messages.some((message) => message.id === deepLinkId && message.kind === 'message')
+      ? deepLinkId
+      : null
   const lastMessage = messages[messages.length - 1]
   const lastFromSelf = lastMessage?.authorId === identity.id
   const { scrollRef, atBottom, handleScroll, scrollToBottom } = useStickyScroll(
     roomId,
     messages.length,
     lastFromSelf,
+    deepLinkTargetId,
   )
   const [highlightedId, setHighlightedId] = useState<string | null>(null)
   const highlightTimer = useRef<number | null>(null)
+  const highlightedDeepLink = useRef<string | null>(null)
 
   const jumpToMessage = useCallback((messageId: string) => {
     const target = document.getElementById(messageId)
@@ -46,6 +56,19 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
       highlightTimer.current = null
     }, 1600)
   }, [])
+
+  useEffect(() => {
+    if (!deepLinkTargetId) return
+    const key = `${roomId}:${deepLinkTargetId}`
+    if (highlightedDeepLink.current === key) return
+    highlightedDeepLink.current = key
+    setHighlightedId(deepLinkTargetId)
+    if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current)
+    highlightTimer.current = window.setTimeout(() => {
+      setHighlightedId(null)
+      highlightTimer.current = null
+    }, 1600)
+  }, [roomId, deepLinkTargetId])
 
   useEffect(
     () => () => {
