@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import {
   ArrowLeftIcon,
@@ -6,6 +6,7 @@ import {
   CopyIcon,
   GlobeIcon,
   LockIcon,
+  SpinnerGapIcon,
   UserPlusIcon,
   UsersIcon,
 } from '@phosphor-icons/react'
@@ -69,7 +70,8 @@ function PublicRoomPage() {
   const { room: roomParam } = Route.useSearch()
   const navigate = useNavigate()
   const store = useAppStore()
-  const { openPublicRoom, closePublicRoom, retryPublicRoom, joinRoom, viewedRoom } = store
+  const { openPublicRoom, closePublicRoom, retryPublicRoom, joinRoom, viewedRoom, join } = store
+  const [joining, setJoining] = useState(false)
 
   useEffect(() => {
     if (!roomParam) return
@@ -97,13 +99,22 @@ function PublicRoomPage() {
       Boolean(viewedRoom?.ownerId) &&
       room.privacy === 'public'
 
+    const joinPhase =
+      join && viewedRoom && join.ownerId === viewedRoom.ownerId ? join.phase : null
+    const joinLabel = joinPhase === 'solving' ? 'Proving work…' : 'Joining…'
+
     const handleJoin = async () => {
-      if (!viewedRoom?.ownerId) return
+      if (joining || !viewedRoom?.ownerId) return
+      setJoining(true)
       const roomId = await joinRoom(viewedRoom.ownerId)
       if (roomId) {
         store.selectRoom(roomId)
+        store.setMobileView('chat')
+        toast.success(`Joined ${room.name}`)
         void navigate({ to: '/room/$roomId', params: { roomId } })
+        return
       }
+      setJoining(false)
     }
 
     return (
@@ -151,11 +162,17 @@ function PublicRoomPage() {
                 type="button"
                 size="sm"
                 className="gap-1.5"
+                disabled={joining}
+                aria-busy={joining || undefined}
                 data-testid="viewed-room-join"
                 onClick={() => void handleJoin()}
               >
-                <UserPlusIcon className="size-3.5" aria-hidden="true" />
-                Join room
+                {joining ? (
+                  <SpinnerGapIcon className="size-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <UserPlusIcon className="size-3.5" aria-hidden="true" />
+                )}
+                {joining ? joinLabel : 'Join room'}
               </Button>
             ) : null}
             <Button
@@ -170,9 +187,21 @@ function PublicRoomPage() {
           </div>
         </header>
 
-        <div className="flex shrink-0 items-center justify-center gap-1.5 border-b border-border bg-surface/40 px-3 py-1.5 text-[12px] text-text-muted">
-          <LockIcon className="size-3" aria-hidden="true" />
-          Read-only view. Join this room to send messages and react.
+        <div
+          role={joining ? 'status' : undefined}
+          aria-live={joining ? 'polite' : undefined}
+          className="flex shrink-0 items-center justify-center gap-1.5 border-b border-border bg-surface/40 px-3 py-1.5 text-[12px] text-text-muted"
+        >
+          {joining ? (
+            <SpinnerGapIcon className="size-3 animate-spin" aria-hidden="true" />
+          ) : (
+            <LockIcon className="size-3" aria-hidden="true" />
+          )}
+          {joining
+            ? joinPhase === 'solving'
+              ? 'Proving work to join this room — this can take a few seconds.'
+              : 'Sending your join request to this room…'
+            : 'Read-only view. Join this room to send messages and react.'}
         </div>
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
