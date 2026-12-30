@@ -103,3 +103,16 @@ test('falls back to og tags and rejects shell/empty pages', () => {
     null,
   )
 })
+
+test('ignores title and meta text inside injected scripts and comments', () => {
+  const meta = parsePreviewMetadata(
+    `<script>/* <title>Freenet shell</title> <meta name="description" content="nope"> */ window.x = 1</script>` +
+      `<!-- <title>comment title</title> -->` +
+      `<head><title>Real &amp; Title</title><meta name="description" content="Real desc"></head>`,
+  )
+  assert.deepEqual(meta, { title: 'Real & Title', description: 'Real desc' })
+  assert.equal(
+    parsePreviewMetadata(`<script>/* <title>Only script</title> */</script>`),
+    null,
+  )
+})

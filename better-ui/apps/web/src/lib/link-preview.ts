@@ -193,8 +193,13 @@ function parseMetaTags(html: string): Map<string, string> {
 export function parsePreviewMetadata(html: string): PreviewMetadata | null {
   // A gateway shell instead of raw contract HTML has no contract metadata.
   if (/<iframe\b[^>]*\bid=["']app["']/i.test(html)) return null
-  const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html)
-  const metas = parseMetaTags(html)
+  // Gateway-injected scripts/comments can contain literal <title>/<meta> text
+  // before the contract's own head; ignore them.
+  const cleaned = html
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+  const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(cleaned)
+  const metas = parseMetaTags(cleaned)
   const title =
     normalizeText(titleMatch?.[1] ?? '', MAX_TITLE_LEN) ??
     normalizeText(metas.get('og:title') ?? '', MAX_TITLE_LEN)
