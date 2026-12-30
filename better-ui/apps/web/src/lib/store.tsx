@@ -25,6 +25,7 @@ import {
 } from '@better-river/client'
 import { installCopySelectionHandler } from './copy-selection'
 import { updateDraft } from './drafts'
+import { applyOptimisticReaction, reconcileMessagesByRoom } from './reactions'
 import { applyPinnedRooms } from './room-pinning'
 import { translationManager } from './translation'
 import {
@@ -104,6 +105,14 @@ function hueFor(id: string): number {
     hash = Math.imul(hash, 16777619)
   }
   return (hash >>> 0) % 360
+}
+
+function profileNameForNewRoom(identity: Identity): string {
+  const name = identity.displayName.trim()
+  // 'Member' was the old hardcoded fallback for joins with no profile name.
+  return !name || ['You', 'Not signed in', 'unknown', 'Member'].includes(name)
+    ? ''
+    : name
 }
 
 function identityForRoom(room: Room | null | undefined): Identity {
@@ -487,7 +496,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const next = applySnapshotToState(snapshot, activeRoomRef.current)
     processSnapshotNotifications(snapshot, next)
     setRooms((prev) => keepStable(prev, applyPinnedRooms(next.rooms)))
-    setMessagesByRoom((prev) => keepStable(prev, next.messagesByRoom))
+    setMessagesByRoom((prev) => reconcileMessagesByRoom(prev, next.messagesByRoom))
     setMembersByRoom((prev) => keepStable(prev, next.membersByRoom))
     setDmThreads((prev) => keepStable(prev, next.dmThreads))
     setDiscoverRooms((prev) => keepStable(prev, next.discoverRooms))
@@ -686,13 +695,17 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const toggleReaction = useCallback((roomId: string, messageId: string, emoji: string) => {
-    bridgeApi
-      .toggleReaction(roomId, messageId, emoji)
-      .then(() => refresh())
-      .catch((err) => {
+    setMessagesByRoom((prev) =>
+      applyOptimisticReaction(prev, roomId, messageId, emoji),
+    )
+    const send = () => {
+      bridgeApi.toggleReaction(roomId, messageId, emoji).catch((err) => {
         toast.error(`Could not update reaction: ${errorMessage(err)}`)
         refresh()
       })
+    }
+    // Paint the optimistic chip before the bridge snapshot refresh runs.
+    window.requestAnimationFrame(() => window.setTimeout(send, 0))
   }, [refresh])
 
   const editMessage = useCallback(async (roomId: string, messageId: string, text: string) => {
@@ -867,12 +880,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const createRoom = useCallback(async (input: CreateRoomInput): Promise<string | null> => {
     try {
-      const nickname =
-        identity.displayName === 'You' ||
-        identity.displayName === 'Not signed in' ||
-        identity.displayName === 'unknown'
-          ? 'Member'
-          : identity.displayName
+      const nickname = profileNameForNewRoom(identity)
       const roomId = await bridgeApi.createRoom({
         name: input.name,
         description: input.description,
@@ -979,12 +987,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const joinRoom = useCallback(async (discoverId: string): Promise<string | null> => {
     try {
-      const nickname =
-        identity.displayName === 'You' ||
-        identity.displayName === 'Not signed in' ||
-        identity.displayName === 'unknown'
-          ? 'Member'
-          : identity.displayName
+      const nickname = profileNameForNewRoom(identity)
       const roomId = await bridgeApi.joinPublicRoom(
         discoverId,
         nickname,
@@ -1009,9 +1012,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const acceptInvitationCode = useCallback(async (code: string): Promise<string | null> => {
     try {
-      const nickname = identity.displayName === 'Not signed in' || identity.displayName === 'You'
-        ? 'Member'
-        : identity.displayName
+      const nickname = profileNameForNewRoom(identity)
       const roomId = await bridgeApi.acceptInvitation(code, nickname)
       refresh()
       activeRoomRef.current = roomId

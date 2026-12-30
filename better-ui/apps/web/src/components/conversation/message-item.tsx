@@ -482,25 +482,28 @@ function ChatMessageItem({
         )}
 
         {!isPending && message.reactions.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
             {message.reactions.map((reaction) => (
               <button
                 key={reaction.emoji}
                 type="button"
+                data-testid={`reaction-chip-${message.id}-${reaction.emoji}`}
                 onClick={() => {
                   if (!readOnly) toggleReaction(roomId, message.id, reaction.emoji)
                 }}
                 aria-pressed={reaction.reactedByMe}
                 aria-label={`${reaction.emoji} ${reaction.count} ${reaction.count === 1 ? 'reaction' : 'reactions'}${reaction.reactedByMe ? ', including yours' : ''}`}
                 className={cn(
-                  'mt-1 inline-flex h-6 items-center gap-1 rounded-full border px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                  'inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[13px] leading-none transition-[transform,background-color,border-color,color] duration-150 ease-out active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transform-none motion-reduce:transition-colors',
                   reaction.reactedByMe
                     ? 'border-link/40 bg-accent-soft text-link'
-                    : 'border-border bg-surface text-text-secondary hover:bg-surface-hover',
+                    : 'border-border bg-surface text-text-secondary hover:border-border hover:bg-surface-hover hover:text-text',
                 )}
               >
-                <span aria-hidden="true">{reaction.emoji}</span>
-                <span className="tabular-nums">{reaction.count}</span>
+                <span aria-hidden="true" className="text-[15px] leading-none">
+                  {reaction.emoji}
+                </span>
+                <span className="font-medium tabular-nums">{reaction.count}</span>
               </button>
             ))}
           </div>
@@ -546,12 +549,17 @@ function ChatMessageItem({
             onOpenChange={setReactOpen}
             side="top"
             align="end"
+            selected={message.reactions
+              .filter((reaction) => reaction.reactedByMe)
+              .map((reaction) => reaction.emoji)}
             onSelect={(emoji) => toggleReaction(roomId, message.id, emoji)}
             trigger={
               <button
                 type="button"
                 data-testid={`message-react-${message.id}`}
                 aria-label="React to message"
+                aria-haspopup="dialog"
+                aria-expanded
                 className={toolbarButtonClass}
               >
                 <SmileyStickerIcon className="size-4" aria-hidden="true" />

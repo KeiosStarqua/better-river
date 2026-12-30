@@ -43,7 +43,11 @@ export function MobileMessageSheet({
     startY: 0,
     active: false,
   })
-  const currentReaction = message.reactions.find((reaction) => reaction.reactedByMe)?.emoji
+  const myReactions = new Set(
+    message.reactions
+      .filter((reaction) => reaction.reactedByMe)
+      .map((reaction) => reaction.emoji),
+  )
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -106,24 +110,24 @@ export function MobileMessageSheet({
           aria-label="Reactions"
           className="flex gap-1.5 overflow-x-auto pb-2"
         >
-          {COMMON_EMOJIS.slice(0, 16).map((emoji) => {
-            const current = emoji === currentReaction
+          {COMMON_EMOJIS.map((emoji) => {
+            const current = myReactions.has(emoji)
             return (
               <button
                 key={emoji}
                 type="button"
                 data-testid={`mobile-reaction-${emoji}`}
-                aria-label={current ? `${emoji}, remove your reaction` : `React with ${emoji}`}
+                aria-label={current ? `Remove ${emoji} reaction` : `React with ${emoji}`}
                 aria-pressed={current}
                 onClick={run(() => onReact(emoji))}
                 className={cn(
-                  'flex size-10 shrink-0 items-center justify-center rounded-xl text-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                  'flex size-10 shrink-0 items-center justify-center rounded-xl text-lg leading-none transition-[transform,background-color,box-shadow] duration-150 ease-out active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transform-none motion-reduce:transition-colors',
                   current
-                    ? 'border border-link/40 bg-accent-soft'
+                    ? 'bg-accent-soft ring-1 ring-link/50 ring-inset'
                     : 'bg-surface hover:bg-surface-hover',
                 )}
               >
-                {emoji}
+                <span aria-hidden="true">{emoji}</span>
               </button>
             )
           })}
