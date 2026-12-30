@@ -178,339 +178,343 @@ export function SwitchIdentityModal() {
       }}
     >
       <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg"
+        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
         data-testid="switch-identity-modal"
       >
-        <DialogHeader>
-          <DialogTitle>Switch identity</DialogTitle>
-          <DialogDescription>
+        <DialogHeader className="shrink-0 gap-1.5 border-b border-border/60 pb-4 pl-5 pr-12 pt-5">
+          <DialogTitle className="text-lg font-bold tracking-[-0.01em]">
+            Switch identity
+          </DialogTitle>
+          <DialogDescription className="text-sm leading-relaxed text-text-muted">
             Switch between identities in this room, rename the current one, or
             back up and move an identity between devices.
           </DialogDescription>
         </DialogHeader>
 
-        <section aria-labelledby="identities-heading" className="space-y-2">
-          <h3
-            id="identities-heading"
-            className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-text-muted"
-          >
-            <UsersIcon className="size-3.5" aria-hidden="true" />
-            Your identities
-          </h3>
-          <div className="space-y-1.5">
-            {store.identities.map((identity) => {
-              const current = identity.isCurrent || identity.id === store.identity.id
-              return (
-                <div
-                  key={identity.id}
-                  data-testid={`identity-item-${identity.id}`}
-                  className={cn(
-                    'flex items-center gap-2.5 rounded-lg border px-2.5 py-2',
-                    current
-                      ? 'border-link/40 bg-accent-soft'
-                      : 'border-border bg-surface/30',
-                  )}
-                >
-                  <MemberAvatar
-                    name={identity.displayName}
-                    hue={identity.avatarHue}
-                    size="md"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-text">
-                      <span className="truncate">{identity.displayName}</span>
-                      {current ? (
-                        <Badge
-                          variant="secondary"
-                          className="h-4 shrink-0 px-1.5 text-[11px]"
-                        >
-                          Current
-                        </Badge>
-                      ) : null}
-                      {!identity.isMember ? (
-                        <Badge
-                          variant="outline"
-                          className="h-4 shrink-0 px-1.5 text-[11px] text-warning-text"
-                          data-testid={`identity-not-member-${identity.id}`}
-                        >
-                          Not in room
-                        </Badge>
-                      ) : null}
-                    </p>
-                    <p className="truncate text-xs text-text-muted">
-                      @{identity.shortHandle}
-                    </p>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          <section aria-labelledby="identities-heading" className="space-y-2">
+            <h3
+              id="identities-heading"
+              className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-text-muted"
+            >
+              <UsersIcon className="size-3.5" aria-hidden="true" />
+              Your identities
+            </h3>
+            <div className="space-y-1.5">
+              {store.identities.map((identity) => {
+                const current = identity.isCurrent || identity.id === store.identity.id
+                return (
+                  <div
+                    key={identity.id}
+                    data-testid={`identity-item-${identity.id}`}
+                    className={cn(
+                      'flex items-center gap-2.5 rounded-lg border px-2.5 py-2',
+                      current
+                        ? 'border-link/40 bg-accent-soft'
+                        : 'border-border bg-surface/30',
+                    )}
+                  >
+                    <MemberAvatar
+                      name={identity.displayName}
+                      hue={identity.avatarHue}
+                      size="md"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-text">
+                        <span className="truncate">{identity.displayName}</span>
+                        {current ? (
+                          <Badge
+                            variant="secondary"
+                            className="h-4 shrink-0 px-1.5 text-[11px]"
+                          >
+                            Current
+                          </Badge>
+                        ) : null}
+                        {!identity.isMember ? (
+                          <Badge
+                            variant="outline"
+                            className="h-4 shrink-0 px-1.5 text-[11px] text-warning-text"
+                            data-testid={`identity-not-member-${identity.id}`}
+                          >
+                            Not in room
+                          </Badge>
+                        ) : null}
+                      </p>
+                      <p className="truncate text-xs text-text-muted">
+                        @{identity.shortHandle}
+                      </p>
+                    </div>
+                    {!current ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy !== null}
+                        data-testid={`switch-identity-${identity.id}`}
+                        onClick={() =>
+                          void handleSwitch(identity.id, identity.displayName)
+                        }
+                      >
+                        Switch
+                      </Button>
+                    ) : null}
                   </div>
-                  {!current ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={busy !== null}
-                      data-testid={`switch-identity-${identity.id}`}
-                      onClick={() =>
-                        void handleSwitch(identity.id, identity.displayName)
-                      }
-                    >
-                      Switch
-                    </Button>
-                  ) : null}
-                </div>
-              )
-            })}
-          </div>
-        </section>
-
-        <Separator />
-
-        <form onSubmit={handleRename} className="space-y-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-text-muted">
-            Rename current identity
-          </h3>
-          <Label
-            htmlFor="rename-identity-input"
-            className="text-xs font-medium text-text-muted"
-          >
-            Display name
-          </Label>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Input
-              id="rename-identity-input"
-              value={renameValue}
-              onChange={(event) => {
-                setRenameValue(event.target.value)
-                if (renameError) setRenameError(null)
-              }}
-              aria-invalid={renameError ? true : undefined}
-              aria-describedby={renameError ? 'rename-identity-error' : undefined}
-              data-testid="rename-identity-input"
-              className="sm:flex-1"
-            />
-            <Button
-              type="submit"
-              disabled={busy !== null}
-              data-testid="rename-identity-save"
-              className="sm:shrink-0"
-            >
-              Save
-            </Button>
-          </div>
-          {renameError ? (
-            <p
-              id="rename-identity-error"
-              role="alert"
-              className="text-xs text-danger-text"
-            >
-              {renameError}
-            </p>
-          ) : null}
-        </form>
-
-        <Separator />
-
-        <form onSubmit={handleCreate} className="space-y-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-text-muted">
-            Create a new identity
-          </h3>
-          <Label
-            htmlFor="new-identity-name-input"
-            className="text-xs font-medium text-text-muted"
-          >
-            Display name (optional)
-          </Label>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Input
-              id="new-identity-name-input"
-              value={newName}
-              onChange={(event) => {
-                setNewName(event.target.value)
-                if (newNameError) setNewNameError(null)
-              }}
-              placeholder="Leave blank for a generated name"
-              aria-invalid={newNameError ? true : undefined}
-              aria-describedby={newNameError ? 'new-identity-error' : undefined}
-              data-testid="new-identity-name-input"
-              className="sm:flex-1"
-            />
-            <Button
-              type="submit"
-              variant="secondary"
-              disabled={busy !== null}
-              className="gap-1.5 sm:shrink-0"
-              data-testid="create-identity-button"
-            >
-              <PlusIcon className="size-4" aria-hidden="true" />
-              Create
-            </Button>
-          </div>
-          {newNameError ? (
-            <p
-              id="new-identity-error"
-              role="alert"
-              className="text-xs text-danger-text"
-            >
-              {newNameError}
-            </p>
-          ) : null}
-          <p className="text-xs text-text-muted">
-            Creates a fresh key invited by your current identity and switches to
-            it. You can switch back afterwards.
-          </p>
-        </form>
-
-        <Separator />
-
-        <section
-          aria-labelledby="export-import-heading"
-          className="space-y-3"
-        >
-          <h3
-            id="export-import-heading"
-            className="text-xs font-semibold uppercase tracking-wide text-text-muted"
-          >
-            Back up / Import identity
-          </h3>
-
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <Label
-                htmlFor="export-identity-token"
-                className="text-xs font-medium text-text-muted"
-              >
-                Exported identity
-              </Label>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={!exportToken}
-                className="gap-1.5"
-                data-testid="export-identity-copy"
-                onClick={handleCopyExport}
-              >
-                <CopyIcon className="size-3.5" aria-hidden="true" />
-                Copy
-              </Button>
+                )
+              })}
             </div>
-            {exportToken ? (
-              <>
-                <p
-                  className="flex gap-2 rounded-lg border border-border bg-warning-bg px-3 py-2 text-xs text-warning-text"
-                  data-testid="export-identity-explainer"
-                >
-                  <WarningCircleIcon
-                    className="mt-0.5 size-3.5 shrink-0"
-                    aria-hidden="true"
-                  />
-                  This token contains your private key. Treat it like a password
-                  and do not share it publicly.
-                </p>
-                <Textarea
-                  id="export-identity-token"
-                  readOnly
-                  value={exportToken}
-                  rows={4}
-                  data-testid="export-identity-token"
-                  className="min-h-0 resize-none font-mono text-xs"
-                />
-              </>
-            ) : (
-              <p
-                className="rounded-lg border border-border bg-surface/40 px-3 py-2 text-xs text-text-muted"
-                data-testid={exportError ? 'export-identity-refused' : undefined}
-              >
-                {exportError ?? 'Generating export token…'}
-              </p>
-            )}
-          </div>
+          </section>
 
-          <div className="space-y-1.5">
+          <Separator />
+
+          <form onSubmit={handleRename} className="space-y-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+              Rename current identity
+            </h3>
             <Label
-              htmlFor="import-identity-input"
+              htmlFor="rename-identity-input"
               className="text-xs font-medium text-text-muted"
             >
-              Import identity
+              Display name
             </Label>
-            <Textarea
-              id="import-identity-input"
-              value={importRaw}
-              onChange={(event) => {
-                setImportRaw(event.target.value)
-                if (importError) setImportError(null)
-                if (pendingImport) setPendingImport(null)
-              }}
-              placeholder="Paste an identity token"
-              rows={3}
-              data-testid="import-identity-input"
-              aria-invalid={importError ? true : undefined}
-              aria-describedby={importError ? 'import-identity-error' : undefined}
-              className="min-h-0 resize-none font-mono text-xs"
-            />
-            {importError ? (
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                id="rename-identity-input"
+                value={renameValue}
+                onChange={(event) => {
+                  setRenameValue(event.target.value)
+                  if (renameError) setRenameError(null)
+                }}
+                aria-invalid={renameError ? true : undefined}
+                aria-describedby={renameError ? 'rename-identity-error' : undefined}
+                data-testid="rename-identity-input"
+                className="sm:flex-1"
+              />
+              <Button
+                type="submit"
+                disabled={busy !== null}
+                data-testid="rename-identity-save"
+                className="sm:shrink-0"
+              >
+                Save
+              </Button>
+            </div>
+            {renameError ? (
               <p
-                id="import-identity-error"
+                id="rename-identity-error"
                 role="alert"
                 className="text-xs text-danger-text"
-                data-testid="import-identity-error"
               >
-                {importError}
+                {renameError}
               </p>
             ) : null}
-            {pendingImport ? (
-              <div
-                className="space-y-2 rounded-lg border border-border bg-surface/40 p-3 text-xs"
-                data-testid="import-identity-confirm"
+          </form>
+
+          <Separator />
+
+          <form onSubmit={handleCreate} className="space-y-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+              Create a new identity
+            </h3>
+            <Label
+              htmlFor="new-identity-name-input"
+              className="text-xs font-medium text-text-muted"
+            >
+              Display name (optional)
+            </Label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                id="new-identity-name-input"
+                value={newName}
+                onChange={(event) => {
+                  setNewName(event.target.value)
+                  if (newNameError) setNewNameError(null)
+                }}
+                placeholder="Leave blank for a generated name"
+                aria-invalid={newNameError ? true : undefined}
+                aria-describedby={newNameError ? 'new-identity-error' : undefined}
+                data-testid="new-identity-name-input"
+                className="sm:flex-1"
+              />
+              <Button
+                type="submit"
+                variant="secondary"
+                disabled={busy !== null}
+                className="gap-1.5 sm:shrink-0"
+                data-testid="create-identity-button"
               >
-                <p className="text-text">
-                  This token replaces the identity stored for{' '}
-                  <span className="font-medium">
-                    {pendingImport.preview.roomName ??
-                      pendingImport.preview.roomId}
-                  </span>{' '}
-                  with{' '}
-                  <span className="font-medium">
-                    {pendingImport.preview.displayName}
-                  </span>
-                  . Your current identity is saved first so you can switch back.
+                <PlusIcon className="size-4" aria-hidden="true" />
+                Create
+              </Button>
+            </div>
+            {newNameError ? (
+              <p
+                id="new-identity-error"
+                role="alert"
+                className="text-xs text-danger-text"
+              >
+                {newNameError}
+              </p>
+            ) : null}
+            <p className="text-xs text-text-muted">
+              Creates a fresh key invited by your current identity and switches to
+              it. You can switch back afterwards.
+            </p>
+          </form>
+
+          <Separator />
+
+          <section
+            aria-labelledby="export-import-heading"
+            className="space-y-3"
+          >
+            <h3
+              id="export-import-heading"
+              className="text-xs font-semibold uppercase tracking-wide text-text-muted"
+            >
+              Back up / Import identity
+            </h3>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label
+                  htmlFor="export-identity-token"
+                  className="text-xs font-medium text-text-muted"
+                >
+                  Exported identity
+                </Label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!exportToken}
+                  className="gap-1.5"
+                  data-testid="export-identity-copy"
+                  onClick={handleCopyExport}
+                >
+                  <CopyIcon className="size-3.5" aria-hidden="true" />
+                  Copy
+                </Button>
+              </div>
+              {exportToken ? (
+                <>
+                  <p
+                    className="flex gap-2 rounded-lg border border-border bg-warning-bg px-3 py-2 text-xs text-warning-text"
+                    data-testid="export-identity-explainer"
+                  >
+                    <WarningCircleIcon
+                      className="mt-0.5 size-3.5 shrink-0"
+                      aria-hidden="true"
+                    />
+                    This token contains your private key. Treat it like a password
+                    and do not share it publicly.
+                  </p>
+                  <Textarea
+                    id="export-identity-token"
+                    readOnly
+                    value={exportToken}
+                    data-testid="export-identity-token"
+                    className="field-sizing-fixed h-28 resize-none overflow-y-auto font-mono text-xs leading-relaxed"
+                  />
+                </>
+              ) : (
+                <p
+                  className="rounded-lg border border-border bg-surface/40 px-3 py-2 text-xs text-text-muted"
+                  data-testid={exportError ? 'export-identity-refused' : undefined}
+                >
+                  {exportError ?? 'Generating export token…'}
                 </p>
-                <div className="flex justify-end gap-2">
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label
+                  htmlFor="import-identity-input"
+                  className="text-xs font-medium text-text-muted"
+                >
+                  Import identity
+                </Label>
+                {!pendingImport ? (
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
+                    className="gap-1.5"
                     disabled={busy !== null}
-                    data-testid="import-identity-cancel"
-                    onClick={() => setPendingImport(null)}
+                    data-testid="import-identity-button"
+                    onClick={() => void handleImport()}
                   >
-                    Cancel
+                    <UploadSimpleIcon className="size-3.5" aria-hidden="true" />
+                    Import identity
                   </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={busy !== null}
-                    data-testid="import-identity-replace"
-                    onClick={() => void finishImport(pendingImport.token)}
-                  >
-                    Replace identity
-                  </Button>
-                </div>
+                ) : null}
               </div>
-            ) : (
-              <div className="flex justify-end">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="gap-1.5"
-                  disabled={busy !== null}
-                  data-testid="import-identity-button"
-                  onClick={() => void handleImport()}
+              <Textarea
+                id="import-identity-input"
+                value={importRaw}
+                onChange={(event) => {
+                  setImportRaw(event.target.value)
+                  if (importError) setImportError(null)
+                  if (pendingImport) setPendingImport(null)
+                }}
+                placeholder="Paste an identity token"
+                data-testid="import-identity-input"
+                aria-invalid={importError ? true : undefined}
+                aria-describedby={importError ? 'import-identity-error' : undefined}
+                className="field-sizing-fixed h-28 resize-none overflow-y-auto font-mono text-xs leading-relaxed"
+              />
+              {importError ? (
+                <p
+                  id="import-identity-error"
+                  role="alert"
+                  className="text-xs text-danger-text"
+                  data-testid="import-identity-error"
                 >
-                  <UploadSimpleIcon className="size-4" aria-hidden="true" />
-                  Import identity
-                </Button>
-              </div>
-            )}
-          </div>
-        </section>
+                  {importError}
+                </p>
+              ) : null}
+              {pendingImport ? (
+                <div
+                  className="space-y-2 rounded-lg border border-border bg-surface/40 p-3 text-xs"
+                  data-testid="import-identity-confirm"
+                >
+                  <p className="text-text">
+                    This token replaces the identity stored for{' '}
+                    <span className="font-medium">
+                      {pendingImport.preview.roomName ??
+                        pendingImport.preview.roomId}
+                    </span>{' '}
+                    with{' '}
+                    <span className="font-medium">
+                      {pendingImport.preview.displayName}
+                    </span>
+                    . Your current identity is saved first so you can switch back.
+                  </p>
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busy !== null}
+                      data-testid="import-identity-cancel"
+                      onClick={() => setPendingImport(null)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={busy !== null}
+                      data-testid="import-identity-replace"
+                      onClick={() => void finishImport(pendingImport.token)}
+                    >
+                      Replace identity
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </section>
+        </div>
       </DialogContent>
     </Dialog>
   )
