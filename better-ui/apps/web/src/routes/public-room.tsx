@@ -70,13 +70,31 @@ function PublicRoomPage() {
   const { room: roomParam } = Route.useSearch()
   const navigate = useNavigate()
   const store = useAppStore()
-  const { openPublicRoom, closePublicRoom, retryPublicRoom, joinRoom, viewedRoom, join } = store
+  const {
+    openPublicRoom,
+    closePublicRoom,
+    retryPublicRoom,
+    joinRoom,
+    viewedRoom,
+    join,
+    selectRoom,
+    setMobileView,
+  } = store
   const [joining, setJoining] = useState(false)
 
   useEffect(() => {
     if (!roomParam) return
-    void openPublicRoom(roomParam)
-  }, [roomParam, openPublicRoom])
+    let cancelled = false
+    void openPublicRoom(roomParam).then((result) => {
+      if (cancelled || !result.joined || !result.roomId) return
+      selectRoom(result.roomId)
+      setMobileView('chat')
+      void navigate({ to: '/room/$roomId', params: { roomId: result.roomId }, replace: true })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [roomParam, openPublicRoom, navigate, selectRoom, setMobileView])
 
   const close = () => {
     closePublicRoom()

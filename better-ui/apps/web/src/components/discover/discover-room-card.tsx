@@ -35,6 +35,15 @@ export function DiscoverRoomCard({ room }: { room: DiscoverRoom }) {
     navigate({ to: '/room/$roomId', params: { roomId } })
   }
 
+  function openCard() {
+    if (existingRoom) {
+      openRoom(existingRoom.id)
+      return
+    }
+    // Unjoined rooms open the read-only preview first; Join is its own button.
+    navigate({ to: '/public-room', search: { room: room.id } })
+  }
+
   async function handleJoin() {
     const roomId = await store.joinRoom(room.id)
     if (!roomId) return
@@ -48,7 +57,7 @@ export function DiscoverRoomCard({ room }: { room: DiscoverRoom }) {
 
   return (
     <article
-      className="flex flex-col gap-3 rounded-xl border border-border bg-panel p-4 transition-colors hover:border-border-hover"
+      className="relative flex flex-col gap-3 rounded-xl border border-border bg-panel p-4 transition-colors hover:border-border-hover"
       data-testid={`discover-room-card-${room.id}`}
     >
       <div className="flex items-start gap-3">
@@ -61,7 +70,16 @@ export function DiscoverRoomCard({ room }: { room: DiscoverRoom }) {
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="min-w-0 truncate text-sm font-semibold text-text">{room.name}</h2>
+            <h2 className="min-w-0 truncate text-sm font-semibold text-text">
+              <button
+                type="button"
+                onClick={openCard}
+                data-testid={`discover-card-open-${room.id}`}
+                className="max-w-full truncate rounded-sm text-left after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              >
+                {room.name}
+              </button>
+            </h2>
             <Badge variant="secondary" className="h-auto rounded-full px-2 py-0.5 text-[12px] font-medium">
               {room.featured ? 'Featured' : 'Public'}
             </Badge>
@@ -82,7 +100,7 @@ export function DiscoverRoomCard({ room }: { room: DiscoverRoom }) {
         </ul>
       ) : null}
 
-      <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+      <div className="relative z-10 mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
           {room.memberCount > 0 ? (
             <span className="inline-flex items-center gap-1">
