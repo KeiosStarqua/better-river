@@ -1,7 +1,9 @@
 import { useState } from 'react'
+import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import {
   ArrowBendUpLeftIcon,
+  ChatCircleIcon,
   CopyIcon,
   DotsThreeIcon,
   InfoIcon,
@@ -230,6 +232,45 @@ function ChatMessageItem({
             {formatTime(message.timestamp)}
           </time>
         </div>
+      ) : author ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              data-testid={`message-avatar-${message.id}`}
+              aria-label={`Actions for ${message.authorName}`}
+              className="mt-0.5 flex size-9 shrink-0 cursor-pointer select-none items-center justify-center rounded-full text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              style={avatarStyle(message.authorHue)}
+            >
+              {initials(message.authorName)}
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-44">
+            <DropdownMenuItem
+              data-testid={`message-avatar-profile-${message.id}`}
+              onSelect={() => updateUi({ memberInfoId: author.id })}
+            >
+              <InfoIcon className="size-4" aria-hidden="true" />
+              View profile
+            </DropdownMenuItem>
+            {!isSelf && !author.isBanned && author.id !== store.identity.id ? (
+              <DropdownMenuItem asChild>
+                <Link
+                  to="/dm/$memberId"
+                  params={{ memberId: author.id }}
+                  data-testid={`message-avatar-message-${message.id}`}
+                  onClick={() => {
+                    store.selectDm(author.id)
+                    store.setMobileView('chat')
+                  }}
+                >
+                  <ChatCircleIcon className="size-4" aria-hidden="true" />
+                  Message
+                </Link>
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
       ) : (
         <div
           aria-hidden="true"
