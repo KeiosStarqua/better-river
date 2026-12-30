@@ -1662,13 +1662,12 @@ async fn create_room_inner(input_json: String) -> Result<String, String> {
         .filter(|s| !s.is_empty())
         .ok_or("room name is required")?
         .to_string();
-    let nickname = input
+    let requested_nickname = input
         .get("nickname")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or("Owner")
-        .to_string();
+        .map(str::to_string);
     let is_private = input
         .get("isPrivate")
         .and_then(Value::as_bool)
@@ -1691,6 +1690,8 @@ async fn create_room_inner(input_json: String) -> Result<String, String> {
     let mut rng = rand::thread_rng();
     let signing_key = SigningKey::generate(&mut rng);
     let owner_vk = signing_key.verifying_key();
+    let nickname =
+        requested_nickname.unwrap_or_else(|| nickname::generate_default_nickname(&owner_vk));
     let (room_state, room_secret) = build_new_room_state(
         &signing_key,
         &name,
@@ -2460,13 +2461,9 @@ async fn join_public_room_inner(
     if STATE.with(|s| s.borrow().rooms.contains_key(&owner.to_bytes())) {
         return Err("You are already a member of this room.".into());
     }
-    let nickname = {
+    let requested_nickname = {
         let n = nickname.trim().to_string();
-        if n.is_empty() {
-            "Member".to_string()
-        } else {
-            n
-        }
+        (!n.is_empty()).then_some(n)
     };
     let first_message = {
         let m = first_message.trim().to_string();
@@ -2492,9 +2489,20 @@ async fn join_public_room_inner(
     }
     let params = ChatRoomParametersV1 { owner };
     let mut rng = rand::thread_rng();
-    let signing_key = SigningKey::generate(&mut rng);
+    let mut signing_key = SigningKey::generate(&mut rng);
+    if requested_nickname.is_none() {
+        for _ in 0..32 {
+            let candidate = nickname::generate_default_nickname(&signing_key.verifying_key());
+            if !nickname_used(&state, &candidate) {
+                break;
+            }
+            signing_key = SigningKey::generate(&mut rng);
+        }
+    }
     let member_vk = signing_key.verifying_key();
     let member_id = MemberId::from(&member_vk);
+    let nickname =
+        requested_nickname.unwrap_or_else(|| nickname::generate_default_nickname(&member_vk));
     let req = match admission_status(&state, &params, &member_vk, None, now_system_time()) {
         AdmissionStatus::NeedsAdmission {
             requirements: AdmissionRequirements::Open { pow: Some(req), .. },
@@ -3072,6 +3080,14 @@ async fn accept_invitation_inner(code: String, nickname: String) -> Result<Strin
     let signing_key = &invitation.invitee_signing_key;
     let self_vk = signing_key.verifying_key();
     let self_id = MemberId::from(&self_vk);
+    let nickname = {
+        let n = nickname.trim().to_string();
+        if n.is_empty() {
+            nickname::generate_default_nickname(&self_vk)
+        } else {
+            n
+        }
+    };
     private::refuse_banned_sender(&room_state, &owner_vk, &self_vk)?;
 
     let current_member_ids: std::collections::HashSet<MemberId> = room_state
@@ -3230,6 +3246,24 @@ fn nickname_display(
         Ok(bytes) => Some(String::from_utf8_lossy(&bytes).to_string()),
         Err(_) => Some(record.member_info.preferred_nickname.to_string_lossy()),
     }
+}
+
+fn nickname_used(state: &ChatRoomStateV1, name: &str) -> bool {
+    let target = name.trim().to_lowercase();
+    let secrets = HashMap::new();
+    let owner_id = state.configuration.configuration.owner_member_id;
+    std::iter::once(owner_id)
+        .chain(
+            state
+                .member_info
+                .member_info
+                .iter()
+                .map(|i| i.member_info.member_id),
+        )
+        .any(|id| {
+            nickname_display(state, &secrets, &id)
+                .is_some_and(|existing| existing.trim().to_lowercase() == target)
+        })
 }
 
 /// Best-effort plain preview text of a message (for reply snapshots).
