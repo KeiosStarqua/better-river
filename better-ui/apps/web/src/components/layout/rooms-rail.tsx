@@ -40,6 +40,12 @@ import {
   DropdownMenuTrigger,
 } from '@better-river/ui/components/dropdown-menu'
 import { StatusDot } from '@better-river/ui/components/arc/status-dot/status-dot'
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@better-river/ui/components/tabs'
 import { DragDropProvider } from '@dnd-kit/react'
 import { isSortable, useSortable } from '@dnd-kit/react/sortable'
 import { cn } from '@better-river/ui/lib/utils'
@@ -439,14 +445,6 @@ function DmRow({
   )
 }
 
-function SectionLabel({ children }: { children: ReactNode }) {
-  return (
-    <h2 className="px-2 pb-1 pt-2 text-[12px] font-bold uppercase tracking-wide text-text-muted">
-      {children}
-    </h2>
-  )
-}
-
 export function RoomsRail() {
   const store = useAppStore()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
@@ -455,6 +453,16 @@ export function RoomsRail() {
   const [openingRoom, setOpeningRoom] = useState(false)
   const [mentionsOpen, setMentionsOpen] = useState(false)
   const [archivedDmsOpen, setArchivedDmsOpen] = useState(false)
+  const [railTab, setRailTab] = useState<'rooms' | 'dms'>(() =>
+    pathname.startsWith('/dm/') ? 'dms' : 'rooms',
+  )
+
+  // Keep the rail on the section of the conversation that was opened from
+  // elsewhere (avatar menu, mobile Chat tab, deep link).
+  useEffect(() => {
+    if (pathname.startsWith('/dm/')) setRailTab('dms')
+    else if (pathname.startsWith('/room/')) setRailTab('rooms')
+  }, [pathname])
 
   // Sync the store's theme state with the preference the root script applied.
   useEffect(() => {
@@ -565,6 +573,28 @@ export function RoomsRail() {
   const archivedDmThreads = useMemo(
     () => sortedDmThreads.filter((thread) => thread.archived),
     [sortedDmThreads],
+  )
+  const filteredDmThreads = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return activeDmThreads
+    return activeDmThreads.filter((thread) => {
+      const member = membersById.get(thread.memberId)
+      const name = member?.displayName ?? thread.memberId
+      const lastMessage = thread.messages[thread.messages.length - 1]
+      return (
+        name.toLowerCase().includes(q) ||
+        (lastMessage?.body.toLowerCase().includes(q) ?? false)
+      )
+    })
+  }, [query, activeDmThreads, membersById])
+
+  const unreadRooms = useMemo(
+    () => store.rooms.reduce((total, room) => total + room.unreadCount, 0),
+    [store.rooms],
+  )
+  const unreadDms = useMemo(
+    () => activeDmThreads.reduce((total, thread) => total + thread.unreadCount, 0),
+    [activeDmThreads],
   )
 
   const connection = CONNECTION_META[store.connectionStatus]
@@ -738,33 +768,81 @@ export function RoomsRail() {
       </header>
 
       <div className="flex shrink-0 flex-col gap-2 px-3 pb-2 pt-3">
-        <div className="grid grid-cols-2 gap-2">
-          <Button
-            type="button"
-            size="sm"
-            className="h-8 justify-center gap-1.5 text-xs"
-            onClick={() => store.updateUi({ createRoomOpen: true })}
-            data-testid="create-room-button"
-          >
-            <PlusIcon className="size-3.5" aria-hidden="true" />
-            New room
-          </Button>
-          <Button
-            asChild
-            variant="outline"
-            size="sm"
-            className="h-8 justify-center gap-1.5 text-xs"
-          >
-            <Link
-              to="/discover"
-              onClick={() => store.setMobileView('chat')}
-              data-testid="discover-rooms-button"
+        {railTab === 'rooms' ? (
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 justify-center gap-1.5 text-xs"
+              onClick={() => store.updateUi({ createRoomOpen: true })}
+              data-testid="create-room-button"
             >
-              <CompassIcon className="size-3.5" aria-hidden="true" />
-              Discover
-            </Link>
-          </Button>
-        </div>
+              <PlusIcon className="size-3.5" aria-hidden="true" />
+              New room
+            </Button>
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="h-8 justify-center gap-1.5 text-xs"
+            >
+              <Link
+                to="/discover"
+                onClick={() => store.setMobileView('chat')}
+                data-testid="discover-rooms-button"
+              >
+                <CompassIcon className="size-3.5" aria-hidden="true" />
+                Discover
+              </Link>
+            </Button>
+          </div>
+        ) : (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 w-full justify-center gap-1.5 text-xs"
+                data-testid="new-dm-button"
+              >
+                <PlusIcon className="size-3.5" aria-hidden="true" />
+                New message
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="max-h-72 w-52 overflow-y-auto">
+              <DropdownMenuLabel>Start a direct message</DropdownMenuLabel>
+              {otherMembers.length === 0 ? (
+                <p className="px-1.5 py-2 text-xs text-text-muted">
+                  No members to message yet.
+                </p>
+              ) : (
+                otherMembers.map((member) => (
+                  <DropdownMenuItem key={member.id} asChild>
+                    <Link
+                      to="/dm/$memberId"
+                      params={{ memberId: member.id }}
+                      onClick={() => {
+                        store.selectDm(member.id)
+                        store.setMobileView('chat')
+                      }}
+                      data-testid={`new-dm-item-${member.id}`}
+                    >
+                      <AvatarDisc
+                        name={member.displayName}
+                        hue={member.avatarHue}
+                        size="sm"
+                      />
+                      <span className="min-w-0 flex-1 truncate">
+                        {member.displayName}
+                      </span>
+                    </Link>
+                  </DropdownMenuItem>
+                ))
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         <div className="relative">
           <MagnifyingGlassIcon
             className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-muted"
@@ -775,13 +853,25 @@ export function RoomsRail() {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && roomKeyQuery) {
+              if (
+                railTab === 'rooms' &&
+                event.key === 'Enter' &&
+                roomKeyQuery
+              ) {
                 event.preventDefault()
                 void openRoomByKey(roomKeyQuery)
               }
             }}
-            placeholder="Search rooms or enter a room ID"
-            aria-label="Search rooms or enter a room ID"
+            placeholder={
+              railTab === 'rooms'
+                ? 'Search rooms or room ID'
+                : 'Search direct messages'
+            }
+            aria-label={
+              railTab === 'rooms'
+                ? 'Search rooms or enter a room ID'
+                : 'Search direct messages'
+            }
             className="h-8 bg-panel pl-8 pr-7 text-xs"
             data-testid="room-search-input"
           />
@@ -790,7 +880,11 @@ export function RoomsRail() {
               type="button"
               onClick={() => setQuery('')}
               className="absolute right-1.5 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-text-muted hover:bg-surface hover:text-text"
-              aria-label="Clear room search"
+              aria-label={
+                railTab === 'rooms'
+                  ? 'Clear room search'
+                  : 'Clear direct message search'
+              }
             >
               <XIcon className="size-3" aria-hidden="true" />
             </button>
@@ -798,8 +892,44 @@ export function RoomsRail() {
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        <SectionLabel>Rooms</SectionLabel>
+      <Tabs
+        value={railTab}
+        onValueChange={(value) => {
+          setRailTab(value as 'rooms' | 'dms')
+          setQuery('')
+        }}
+        className="flex min-h-0 flex-1 flex-col gap-0"
+      >
+        <TabsList className="mx-3 mb-2 grid w-auto shrink-0 grid-cols-2">
+          <TabsTrigger value="rooms" data-testid="rail-tab-rooms">
+            Rooms
+            {unreadRooms > 0 ? (
+              <span
+                className="inline-flex min-w-4 items-center justify-center rounded-full bg-link px-1 text-[11px] font-bold leading-tight text-bg"
+                aria-label={`${unreadRooms} unread`}
+              >
+                {unreadRooms > 99 ? '99+' : unreadRooms}
+              </span>
+            ) : null}
+          </TabsTrigger>
+          <TabsTrigger value="dms" data-testid="rail-tab-dms">
+            DMs
+            {unreadDms > 0 ? (
+              <span
+                className="inline-flex min-w-4 items-center justify-center rounded-full bg-link px-1 text-[11px] font-bold leading-tight text-bg"
+                aria-label={`${unreadDms} unread`}
+              >
+                {unreadDms > 99 ? '99+' : unreadDms}
+              </span>
+            ) : null}
+          </TabsTrigger>
+        </TabsList>
+
+      <TabsContent
+        value="rooms"
+        data-testid="rail-panel-rooms"
+        className="min-h-0 flex-1 overflow-y-auto px-2 pb-3"
+      >
         <div data-testid="room-list" className="flex flex-col gap-0.5">
           {roomKeyQuery && !roomKeyJoined ? (
             <button
@@ -888,64 +1018,34 @@ export function RoomsRail() {
         </div>
 
         <OlderRooms />
+      </TabsContent>
 
-        <div className="mt-3 flex items-center justify-between pr-1">
-          <SectionLabel>Direct messages</SectionLabel>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                className="text-text-muted hover:bg-surface hover:text-text"
-                aria-label="New direct message"
-                title="New direct message"
-                data-testid="new-dm-button"
-              >
-                <PlusIcon className="size-3.5" aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="max-h-72 w-52 overflow-y-auto">
-              <DropdownMenuLabel>Start a direct message</DropdownMenuLabel>
-              {otherMembers.length === 0 ? (
-                <p className="px-1.5 py-2 text-xs text-text-muted">
-                  No members to message yet.
-                </p>
-              ) : (
-                otherMembers.map((member) => (
-                  <DropdownMenuItem key={member.id} asChild>
-                    <Link
-                      to="/dm/$memberId"
-                      params={{ memberId: member.id }}
-                      onClick={() => {
-                        store.selectDm(member.id)
-                        store.setMobileView('chat')
-                      }}
-                      data-testid={`new-dm-item-${member.id}`}
-                    >
-                      <AvatarDisc
-                        name={member.displayName}
-                        hue={member.avatarHue}
-                        size="sm"
-                      />
-                      <span className="min-w-0 flex-1 truncate">
-                        {member.displayName}
-                      </span>
-                    </Link>
-                  </DropdownMenuItem>
-                ))
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-
+      <TabsContent
+        value="dms"
+        data-testid="rail-panel-dms"
+        className="min-h-0 flex-1 overflow-y-auto px-2 pb-3"
+      >
         <div className="flex flex-col gap-0.5" data-testid="dm-list">
           {activeDmThreads.length === 0 ? (
-            <p className="px-2 py-2 text-xs text-text-muted">
-              No direct messages yet.
+            <p className="px-2 py-6 text-center text-xs text-text-muted">
+              No direct messages yet. Use New message to start an encrypted
+              chat with a member.
             </p>
+          ) : filteredDmThreads.length === 0 ? (
+            <div className="mx-1 rounded-lg px-3 py-5 text-center">
+              <p className="text-xs text-text-muted">
+                No direct messages match your search
+              </p>
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="mt-2 text-xs font-medium text-link hover:text-link-hover"
+              >
+                Clear search
+              </button>
+            </div>
           ) : (
-            activeDmThreads.map((thread) => {
+            filteredDmThreads.map((thread) => {
               const member = membersById.get(thread.memberId)
               return (
                 <DmRow
@@ -1007,7 +1107,8 @@ export function RoomsRail() {
             </div>
           ) : null}
         </div>
-      </div>
+      </TabsContent>
+      </Tabs>
 
       <footer className="flex shrink-0 flex-col gap-1 border-t border-border p-2">
         <Link
