@@ -167,6 +167,8 @@ Turborepo + pnpm workspace for the TanStack Start (React + Vite + Tailwind v4) r
 
 - Jump-to-latest clears message-id URL hash (2026-12-31): on `#/room/4uNUKFzZ…/#jMw1wZ7Eu89`, clicking `jump-to-latest` changed the iframe URL to `#/room/4uNUKFzZ…` with no message id (headless Chromium against published origin + local node). `pnpm --filter @better-river/web typecheck` and build pass; deployed with `fdev website update apps/web/dist/client --key better-river` (contract id unchanged `HY5…`, served `assets/index-ZTKriIlp.js` 200).
 
+- `usehooks-ts` 3.1.1 installed in `apps/web` (`usehooks.com` hook library, React 19 compatible); dependency-only, no hooks migrated yet. Existing hooks stay (`use-long-press.ts`, `use-sticky-scroll.ts`, `translation/use-message-translation.ts`). `pnpm --filter @better-river/web typecheck` and build pass, deployed (asset hash unchanged `assets/index-ZTKriIlp.js`, 200).
+
 ## Child DOX Index
 
 None.
