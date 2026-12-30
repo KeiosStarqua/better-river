@@ -34,6 +34,7 @@ import { useLongPress } from '#/lib/use-long-press'
 import type { Member, Message } from '#/lib/types'
 import { copyToClipboard } from './clipboard'
 import { EmojiPicker } from './emoji-picker'
+import { LinkPreview } from './link-preview'
 import { Markdown } from './markdown'
 import { MessageTranslationStatus } from './message-translation'
 import { messagePreview, type ReplyTarget } from './types'
@@ -415,16 +416,19 @@ function ChatMessageItem({
             </div>
           </div>
         ) : (
-          <div
-            data-copy-body="true"
-            className={cn(message.state === 'sending' && 'opacity-75')}
-          >
-            <Markdown
-              text={displayText}
-              members={members}
-              onMentionClick={(memberId) => updateUi({ memberInfoId: memberId })}
-            />
-          </div>
+          <>
+            <div
+              data-copy-body="true"
+              className={cn(message.state === 'sending' && 'opacity-75')}
+            >
+              <Markdown
+                text={displayText}
+                members={members}
+                onMentionClick={(memberId) => updateUi({ memberInfoId: memberId })}
+              />
+            </div>
+            <LinkPreview text={message.body} />
+          </>
         )}
         <MessageTranslationStatus
           messageId={message.id}
