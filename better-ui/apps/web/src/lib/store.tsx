@@ -24,6 +24,11 @@ import {
   type BridgeViewedRoom,
 } from '@better-river/client'
 import { installCopySelectionHandler } from './copy-selection'
+import {
+  applyPinnedRooms,
+  loadPinnedRoomIds,
+  savePinnedRoomIds,
+} from './room-pinning'
 import { translationManager } from './translation'
 import {
   installNotificationBridge,
@@ -357,6 +362,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [notificationPrefs, setNotificationPrefs] = useState<
     Record<string, RoomNotificationPrefs>
   >(() => loadRoomNotificationPrefs())
+  const [pinnedRoomIds] = useState(loadPinnedRoomIds)
+  const pinnedRoomIdsRef = useRef(pinnedRoomIds)
   const [ui, setUi] = useState<AppUiState>(emptyUi)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const activeRoomRef = useRef<string | null>(null)
@@ -478,7 +485,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     if (!snapshot) return
     const next = applySnapshotToState(snapshot, activeRoomRef.current)
     processSnapshotNotifications(snapshot, next)
-    setRooms(next.rooms)
+    setRooms(applyPinnedRooms(next.rooms, pinnedRoomIdsRef.current))
     setMessagesByRoom(next.messagesByRoom)
     setMembersByRoom(next.membersByRoom)
     setDmThreads(next.dmThreads)
@@ -506,7 +513,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       if (cancelled) return
       const next = applySnapshotToState(snapshot, activeRoomRef.current)
       processSnapshotNotifications(snapshot, next)
-      setRooms(next.rooms)
+      setRooms(applyPinnedRooms(next.rooms, pinnedRoomIdsRef.current))
       setMessagesByRoom(next.messagesByRoom)
       setMembersByRoom(next.membersByRoom)
       setDmThreads(next.dmThreads)
@@ -961,10 +968,20 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         return false
       }
     }
+    if (patch.pinned !== undefined) {
+      if (patch.pinned) pinnedRoomIdsRef.current.add(roomId)
+      else pinnedRoomIdsRef.current.delete(roomId)
+      savePinnedRoomIds(pinnedRoomIdsRef.current)
+    }
     refresh()
     // Local-only fields: pinned, unread counters.
     if (!synced && patch.topic === undefined) {
-      setRooms((prev) => prev.map((room) => (room.id === roomId ? { ...room, ...patch } : room)))
+      setRooms((prev) =>
+        applyPinnedRooms(
+          prev.map((room) => (room.id === roomId ? { ...room, ...patch } : room)),
+          pinnedRoomIdsRef.current,
+        ),
+      )
     }
     return true
   }, [rooms, refresh])
@@ -1066,7 +1083,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const next = [...prev]
       const [item] = next.splice(index, 1)
       next.splice(target, 0, item)
-      return next
+      return applyPinnedRooms(next, pinnedRoomIdsRef.current)
     })
   }, [])
 
@@ -1079,7 +1096,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const next = [...prev]
       const [item] = next.splice(index, 1)
       next.splice(toIndex, 0, item)
-      return next
+      return applyPinnedRooms(next, pinnedRoomIdsRef.current)
     })
   }, [])
 
