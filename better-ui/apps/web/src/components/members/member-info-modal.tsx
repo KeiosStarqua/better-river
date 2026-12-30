@@ -20,6 +20,7 @@ import {
 } from '@better-river/ui/components/dialog'
 import { formatDateTime } from '#/lib/format'
 import { IMPERSONATION_WARNING_GLYPH, warningForMember } from '#/lib/confusable'
+import { sponsorContext, sponsorModeFor } from '#/lib/sponsor'
 import { useAppStore } from '#/lib/store'
 import type { Member } from '#/lib/types'
 import { toast } from 'sonner'
@@ -56,6 +57,12 @@ export function MemberInfoModal() {
   const roomMembers = store.activeRoomId
     ? store.membersByRoom[store.activeRoomId] ?? []
     : []
+  const activeRoom =
+    store.rooms.find((room) => room.id === store.activeRoomId) ?? null
+  const sponsorMode = useMemo(() => {
+    if (!member) return 'inert' as const
+    return sponsorModeFor(sponsorContext(activeRoom?.sponsorOffer), member.id)
+  }, [activeRoom?.sponsorOffer, member])
   const warning = member ? warningForMember(member, roomMembers) : null
 
   const inviter = useMemo(() => {
@@ -106,10 +113,7 @@ export function MemberInfoModal() {
     setBusy('sponsor')
     const ok = await store.sponsorNewcomer(member.id)
     setBusy(null)
-    if (ok) {
-      toast.success(`Sponsored ${member.displayName}`)
-      close()
-    }
+    if (ok) close()
   }
 
   return (
@@ -235,7 +239,7 @@ export function MemberInfoModal() {
           ) : null}
         </dl>
 
-        {member.isNewcomer && !isSelf ? (
+        {member.isNewcomer && !isSelf && sponsorMode === 'sponsor' ? (
           <Button
             type="button"
             className="gap-1.5"
@@ -244,7 +248,7 @@ export function MemberInfoModal() {
             onClick={() => void handleSponsor()}
           >
             <UserPlusIcon className="size-4" aria-hidden="true" />
-            Sponsor as full member
+            {busy === 'sponsor' ? 'Sponsoring…' : 'Sponsor as full member'}
           </Button>
         ) : null}
 

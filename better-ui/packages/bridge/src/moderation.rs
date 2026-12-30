@@ -4,7 +4,7 @@
 use super::*;
 use river_core::room_state::admission::sponsor::{sponsor_delta, sponsor_preflight};
 use river_core::room_state::ban::{AuthorizedUserBan, UserBan};
-use river_core::room_state::member::MembersV1;
+use river_core::room_state::member::{MembersDelta, MembersV1};
 use river_core::room_state::member_info::MAX_DEPUTIES;
 
 fn is_self_or_ancestor(room: &RoomRecord, self_id: MemberId, target: MemberId) -> bool {
@@ -296,6 +296,20 @@ pub(crate) async fn sponsor_newcomer_impl(room_id: &str, member_id: &str) -> Res
             .self_sk
             .clone()
             .ok_or_else(|| "This browser doesn't hold the signing key for this room.".to_string())?;
+        // Retry: the room already holds the member record from an earlier
+        // sponsorship that did not reach the network; send that record again.
+        if let Some(record) = room
+            .room_state
+            .members
+            .members_by_member_id()
+            .get(&target)
+            .map(|m| (*m).clone())
+        {
+            return Ok(ChatRoomStateV1Delta {
+                members: Some(MembersDelta::new(vec![record])),
+                ..Default::default()
+            });
+        }
         let sponsor_vk = sk.verifying_key();
         let target_vk = sponsor_preflight(&room.room_state, &room.owner_vk, &sponsor_vk, target, None)
             .map_err(|why| why.to_string())?;
@@ -315,11 +329,7 @@ pub(crate) async fn sponsor_newcomer_impl(room_id: &str, member_id: &str) -> Res
         room.rebuild_private_actions();
         Ok(delta)
     })?;
-    let _ = save_room_to_delegate(&parse_room_id(room_id)?).await;
-    spawn_local(async move {
-        let _ = send_delta(&owner, delta).await;
-        let _ = save_room_to_delegate(&owner).await;
-    });
+    let _ = save_room_to_delegate(&owner).await;
     notify_change();
-    Ok(())
+    send_delta(&owner, delta).await
 }

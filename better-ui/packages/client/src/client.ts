@@ -27,6 +27,7 @@ export type {
   ReactionSummary,
   Room,
   SendState,
+  SponsorOffer,
   SyncStatus,
 } from './types'
 

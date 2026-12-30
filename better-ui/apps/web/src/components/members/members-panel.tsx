@@ -26,11 +26,22 @@ import {
   impersonationWarnings,
   type ImpersonationWarning,
 } from '#/lib/confusable'
+import {
+  sponsorContext,
+  sponsorModeFor,
+  nearlyFullTooltip,
+  type SponsorContext,
+  type SponsorMode,
+  type SponsorPending,
+  type SponsorPhase,
+} from '#/lib/sponsor'
 import type { AppStore } from '#/lib/store'
 import { useAppStore } from '#/lib/store'
 import { useLongPress } from '#/lib/use-long-press'
 import type { Member } from '#/lib/types'
 import { MemberAvatar } from './member-avatar'
+import { NewcomerMarker } from './newcomer-marker'
+import { NewcomersWaiting, type WaitingRow } from './newcomers-waiting'
 
 const PRESENCE_RANK: Record<Member['presence'], number> = {
   online: 0,
@@ -64,11 +75,17 @@ const MemberRow = memo(function MemberRow({
   isSelf: isSelfProp,
   warning,
   actions,
+  sponsorMode,
+  sponsorPhase,
+  nearlyFullTooltipText,
 }: {
   member: Member
   isSelf: boolean
   warning: ImpersonationWarning | null
   actions: MemberActions
+  sponsorMode: SponsorMode
+  sponsorPhase: SponsorPhase | null
+  nearlyFullTooltipText: string | null
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const { updateUi, sponsorNewcomer, selectDm, setMobileView } = actions
@@ -78,13 +95,20 @@ const MemberRow = memo(function MemberRow({
 
   return (
     <div className="group relative flex items-center gap-1 pr-1">
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={0}
         data-testid={`member-item-${member.id}`}
         {...longPress}
         onClick={() => updateUi({ memberInfoId: member.id })}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            updateUi({ memberInfoId: member.id })
+          }
+        }}
         className={cn(
-          'flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors [-webkit-touch-callout:none] hover:bg-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+          'flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors [-webkit-touch-callout:none] hover:bg-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
           isBanned && 'opacity-60',
         )}
       >
@@ -121,13 +145,14 @@ const MemberRow = memo(function MemberRow({
               </span>
             ) : null}
             {member.isNewcomer ? (
-              <span
-                className="shrink-0 rounded-full bg-warning-bg px-1.5 py-px text-[11px] font-semibold uppercase tracking-wide text-warning-text"
-                title="New member: joined without an invitation, so they're limited until a member sponsors them."
-                data-testid={`member-new-${member.id}`}
-              >
-                new
-              </span>
+              <NewcomerMarker
+                testId={`member-new-${member.id}`}
+                name={member.displayName}
+                mode={sponsorMode}
+                phase={sponsorPhase}
+                nearlyFullTooltipText={nearlyFullTooltipText}
+                onSponsor={() => void sponsorNewcomer(member.id)}
+              />
             ) : null}
             {warning ? (
               <span
@@ -150,18 +175,7 @@ const MemberRow = memo(function MemberRow({
             @{member.shortHandle}
           </span>
         </span>
-      </button>
-      {!isSelf && !isBanned && member.isNewcomer ? (
-        <button
-          type="button"
-          onClick={() => void sponsorNewcomer(member.id)}
-          className="inline-flex h-7 shrink-0 items-center rounded-lg border border-border px-2 text-[12px] font-medium text-text transition hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-          data-testid={`member-sponsor-${member.id}`}
-          title={`Sponsor ${member.displayName} as a full member`}
-        >
-          Sponsor
-        </button>
-      ) : null}
+      </div>
       {menuOpen ? (
         <DropdownMenu open onOpenChange={setMenuOpen}>
           <DropdownMenuTrigger asChild>
@@ -194,13 +208,17 @@ const MemberRow = memo(function MemberRow({
                 </Link>
               </DropdownMenuItem>
             ) : null}
-            {!isSelf && !isBanned && member.isNewcomer ? (
+            {!isSelf &&
+            !isBanned &&
+            member.isNewcomer &&
+            (sponsorMode === 'sponsor' || sponsorPhase !== null) ? (
               <DropdownMenuItem
                 data-testid={`member-menu-sponsor-${member.id}`}
+                disabled={sponsorPhase === 'sending'}
                 onSelect={() => void sponsorNewcomer(member.id)}
               >
                 <UserPlusIcon className="size-4" aria-hidden="true" />
-                Sponsor
+                {sponsorPhase === 'retry' ? 'Retry' : 'Sponsor'}
               </DropdownMenuItem>
             ) : null}
           </DropdownMenuContent>
@@ -230,13 +248,20 @@ function MemberRows({
   warnings,
   selfId,
   actions,
+  sponsorCtx,
+  pending,
 }: {
   members: Member[]
   warnings: Map<string, ImpersonationWarning>
   selfId: string
   actions: MemberActions
+  sponsorCtx: SponsorContext
+  pending: Record<string, SponsorPending> | undefined
 }) {
   const [limit, setLimit] = useState(MEMBER_INITIAL_ROWS)
+  const nearlyFullTooltipText = sponsorCtx.nearlyFull
+    ? nearlyFullTooltip(sponsorCtx.nearlyFull.held, sponsorCtx.nearlyFull.max)
+    : null
   const hidden = members.length - Math.min(members.length, limit)
   useEffect(() => {
     if (hidden <= 0) return
@@ -266,6 +291,9 @@ function MemberRows({
           isSelf={member.id === selfId}
           warning={warnings.get(member.id) ?? null}
           actions={actions}
+          sponsorMode={sponsorModeFor(sponsorCtx, member.id)}
+          sponsorPhase={pending?.[member.id]?.phase ?? null}
+          nearlyFullTooltipText={nearlyFullTooltipText}
         />
       ))}
     </div>
@@ -290,6 +318,12 @@ export function MembersPanel() {
   }, [store.membersByRoom])
 
   const roomMembers = activeRoom ? (store.membersByRoom[activeRoom.id] ?? []) : []
+  const selfId = store.identity.id
+  const sponsorCtx = useMemo(
+    () => sponsorContext(activeRoom?.sponsorOffer),
+    [activeRoom?.sponsorOffer],
+  )
+  const sponsorPending = activeRoom ? store.sponsorings[activeRoom.id] : undefined
   const normalizedQuery = query.trim().toLowerCase()
   const filtered = useMemo(
     () =>
@@ -304,15 +338,56 @@ export function MembersPanel() {
     [roomMembers, normalizedQuery],
   )
   const activeMembers = useMemo(
-    () => sortMembers(filtered.filter((member) => !member.isBanned)),
+    () =>
+      sortMembers(
+        filtered.filter((member) => !member.isBanned && !member.isNewcomer),
+      ),
     [filtered],
+  )
+  const newcomers = useMemo(
+    () =>
+      filtered
+        .filter((member) => !member.isBanned && member.isNewcomer)
+        .sort((a, b) => Number(b.id === selfId) - Number(a.id === selfId)),
+    [filtered, selfId],
   )
   const bannedMembers = useMemo(
     () => sortMembers(filtered.filter((member) => member.isBanned)),
     [filtered],
   )
+  const allNewcomers = useMemo(
+    () => roomMembers.filter((member) => !member.isBanned && member.isNewcomer),
+    [roomMembers],
+  )
+  const waitingRows = useMemo<WaitingRow[]>(
+    () =>
+      allNewcomers
+        .filter((member) => !member.isSelf && member.id !== selfId)
+        .map((member) => ({
+          id: member.id,
+          name: member.displayName,
+          mode: sponsorModeFor(sponsorCtx, member.id),
+        }))
+        .filter((row) => row.mode !== 'inert'),
+    [allNewcomers, selfId, sponsorCtx],
+  )
+  const roomMessages = activeRoom
+    ? (store.messagesByRoom[activeRoom.id] ?? [])
+    : []
+  const latestByAuthor = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const message of roomMessages) {
+      if (
+        message.kind === 'message' &&
+        message.state !== 'sending' &&
+        message.state !== 'failed'
+      ) {
+        map.set(message.authorId, message.id)
+      }
+    }
+    return map
+  }, [roomMessages])
   const warnings = useMemo(() => impersonationWarnings(roomMembers), [roomMembers])
-  const selfId = store.identity.id
   const {
     updateUi,
     sponsorNewcomer,
@@ -324,6 +399,20 @@ export function MembersPanel() {
     [updateUi, sponsorNewcomer, selectDm, setMobileView],
   )
   const rowsKey = `${activeRoom?.id ?? ''}:${normalizedQuery}`
+
+  const jumpToNewcomerMessage = (messageId: string) => {
+    if (!activeRoom) return
+    const roomId = activeRoom.id
+    setMobileView('chat')
+    // Let the chat view become visible before the list scrolls to the message.
+    window.requestAnimationFrame(() => {
+      window.dispatchEvent(
+        new CustomEvent('better-river:jump-message', {
+          detail: { roomId, messageId },
+        }),
+      )
+    })
+  }
 
   const closePanel = () => {
     store.setMembersPanelOpen(false)
@@ -408,6 +497,8 @@ export function MembersPanel() {
                   warnings={warnings}
                   selfId={selfId}
                   actions={actions}
+                  sponsorCtx={sponsorCtx}
+                  pending={sponsorPending}
                 />
               )}
             </section>
@@ -473,6 +564,17 @@ export function MembersPanel() {
         </div>
       </div>
 
+      {activeRoom ? (
+        <NewcomersWaiting
+          rows={waitingRows}
+          pending={sponsorPending}
+          nearlyFull={sponsorCtx.nearlyFull}
+          latestByAuthor={latestByAuthor}
+          onSponsor={(memberId) => void sponsorNewcomer(memberId)}
+          onJump={jumpToNewcomerMessage}
+        />
+      ) : null}
+
       <div className="flex-1 overflow-y-auto p-2" data-testid="members-list">
         {!activeRoom ? (
           <p className="px-2 py-6 text-center text-sm text-text-muted">
@@ -489,7 +591,9 @@ export function MembersPanel() {
               People who join this room will appear here.
             </p>
           </div>
-        ) : activeMembers.length === 0 && bannedMembers.length === 0 ? (
+        ) : activeMembers.length === 0 &&
+          newcomers.length === 0 &&
+          bannedMembers.length === 0 ? (
           <div className="px-3 py-8 text-center">
             <p className="text-sm font-medium text-text">No members found</p>
             <p className="mt-0.5 text-xs text-text-muted">
@@ -513,7 +617,29 @@ export function MembersPanel() {
                 warnings={warnings}
                 selfId={selfId}
                 actions={actions}
+                sponsorCtx={sponsorCtx}
+                pending={sponsorPending}
               />
+            ) : null}
+            {newcomers.length > 0 ? (
+              <section aria-label="Newcomers" className="mt-3">
+                <h3
+                  data-testid="newcomers-group-heading"
+                  className="flex items-center gap-2 px-2 pb-1 text-xs font-semibold uppercase tracking-wide text-text-muted"
+                >
+                  <span>Newcomers</span>
+                  <span className="font-medium tabular-nums">{newcomers.length}</span>
+                </h3>
+                <MemberRows
+                  key={`newcomers-${rowsKey}`}
+                  members={newcomers}
+                  warnings={warnings}
+                  selfId={selfId}
+                  actions={actions}
+                  sponsorCtx={sponsorCtx}
+                  pending={sponsorPending}
+                />
+              </section>
             ) : null}
             {bannedMembers.length > 0 ? (
               <section aria-label="Banned members" className="mt-3">
@@ -526,6 +652,8 @@ export function MembersPanel() {
                   warnings={warnings}
                   selfId={selfId}
                   actions={actions}
+                  sponsorCtx={sponsorCtx}
+                  pending={sponsorPending}
                 />
               </section>
             ) : null}

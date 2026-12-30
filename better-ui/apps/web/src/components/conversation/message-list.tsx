@@ -14,6 +14,7 @@ import { EmptyState } from '@better-river/ui/components/arc/empty-state/empty-st
 import { impersonationWarnings } from '#/lib/confusable'
 import { dayKey } from '#/lib/format'
 import { messageIdFromHash } from '#/lib/message-link'
+import { sponsorContext, sponsorModeFor } from '#/lib/sponsor'
 import { useAppStore } from '#/lib/store'
 import type { Member, Message } from '#/lib/types'
 import { DateSeparator } from './date-separator'
@@ -39,6 +40,9 @@ interface MessageListProps {
 export function MessageList({ roomId, messages, members, onReply, readOnly }: MessageListProps) {
   const {
     identity,
+    rooms,
+    sponsorings,
+    sponsorNewcomer,
     updateUi,
     toggleReaction,
     editMessage,
@@ -61,6 +65,7 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
       discardFailedMessage,
       returnFailedToDraft,
       banMember,
+      sponsorNewcomer,
       selectDm,
       setMobileView,
     }),
@@ -73,10 +78,17 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
       discardFailedMessage,
       returnFailedToDraft,
       banMember,
+      sponsorNewcomer,
       selectDm,
       setMobileView,
     ],
   )
+  const sponsorCtx = useMemo(
+    () =>
+      sponsorContext(rooms.find((room) => room.id === roomId)?.sponsorOffer),
+    [rooms, roomId],
+  )
+  const sponsorPhases = sponsorings[roomId]
   const memberById = useMemo(
     () => new Map(members.map((member) => [member.id, member])),
     [members],
@@ -137,6 +149,18 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
     },
     [startHighlight],
   )
+
+  useEffect(() => {
+    const onJump = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ roomId?: string; messageId?: string }>
+      ).detail
+      if (detail?.roomId !== roomId || !detail.messageId) return
+      jumpToMessage(detail.messageId)
+    }
+    window.addEventListener('better-river:jump-message', onJump)
+    return () => window.removeEventListener('better-river:jump-message', onJump)
+  }, [roomId, jumpToMessage])
 
   useEffect(() => {
     if (!deepLinkTargetId) return
@@ -251,6 +275,8 @@ export function MessageList({ roomId, messages, members, onReply, readOnly }: Me
         author={memberById.get(message.authorId)}
         authorWarning={warnings.get(message.authorId) ?? null}
         canModerate={canModerate}
+        sponsorMode={sponsorModeFor(sponsorCtx, message.authorId)}
+        sponsorPhase={sponsorPhases?.[message.authorId]?.phase ?? null}
         actions={actions}
         highlighted={highlightedId === message.id}
         onReply={onReply}

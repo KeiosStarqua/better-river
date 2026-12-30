@@ -27,6 +27,7 @@ import { installCopySelectionHandler } from './copy-selection'
 import { updateDraft } from './drafts'
 import { applyOptimisticReaction, reconcileMessagesByRoom } from './reactions'
 import { applyPinnedRooms } from './room-pinning'
+import { SPONSOR_CAP_MS, type SponsoringsByRoom, type SponsorPending } from './sponsor'
 import { translationManager } from './translation'
 import {
   installNotificationBridge,
@@ -268,6 +269,7 @@ export interface AppStore {
   viewedRoom: BridgeViewedRoom | null
   archivedRooms: BridgeArchivedState
   identities: BridgeIdentity[]
+  sponsorings: SponsoringsByRoom
   activeRoomId: string | null
   activeDmMemberId: string | null
   membersPanelOpen: boolean | null
@@ -364,6 +366,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [identitiesByRoom, setIdentitiesByRoom] = useState<
     Record<string, BridgeIdentity[]>
   >({})
+  const [sponsorings, setSponsorings] = useState<SponsoringsByRoom>({})
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null)
   const [activeDmMemberId, setActiveDmMemberId] = useState<string | null>(null)
   const [membersPanelOpen, setMembersPanelOpen] = useState<boolean | null>(null)
@@ -379,6 +382,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const activeRoomRef = useRef<string | null>(null)
   const roomsRef = useRef<Room[]>([])
   const messagesByRoomRef = useRef(messagesByRoom)
+  const membersByRoomRef = useRef(membersByRoom)
+  const sponsoringsRef = useRef<SponsoringsByRoom>(sponsorings)
+  const sponsorInFlightRef = useRef<Set<string>>(new Set())
+  const sponsorTokensRef = useRef<Map<string, number>>(new Map())
+  const sponsorTokenCounterRef = useRef(0)
+  const runSponsorRef = useRef<
+    (roomId: string, memberId: string) => Promise<boolean>
+  >(async () => false)
   const activeDmMemberRef = useRef<string | null>(null)
   const notificationPrefsRef = useRef(notificationPrefs)
   const notificationSeededRef = useRef(false)
@@ -388,6 +399,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const invitationCodeRef = useRef<Record<string, string>>({})
   roomsRef.current = rooms
   messagesByRoomRef.current = messagesByRoom
+  membersByRoomRef.current = membersByRoom
 
   useEffect(() => {
     notificationPrefsRef.current = notificationPrefs
@@ -581,8 +593,42 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     })
   }, [identity.id])
 
+  const updateSponsorEntry = useCallback(
+    (roomId: string, memberId: string, entry: SponsorPending | null) => {
+      const prev = sponsoringsRef.current
+      const room = { ...(prev[roomId] ?? {}) }
+      if (entry) room[memberId] = entry
+      else delete room[memberId]
+      const next = { ...prev }
+      if (Object.keys(room).length === 0) delete next[roomId]
+      else next[roomId] = room
+      sponsoringsRef.current = next
+      setSponsorings(next)
+    },
+    [],
+  )
+
+  const clearRoomSponsorings = useCallback((roomId: string) => {
+    const prefix = `${roomId}:`
+    for (const key of Array.from(sponsorInFlightRef.current)) {
+      if (key.startsWith(prefix)) sponsorInFlightRef.current.delete(key)
+    }
+    for (const key of Array.from(sponsorTokensRef.current.keys())) {
+      if (key.startsWith(prefix)) sponsorTokensRef.current.delete(key)
+    }
+    const prev = sponsoringsRef.current
+    if (!prev[roomId]) return
+    const next = { ...prev }
+    delete next[roomId]
+    sponsoringsRef.current = next
+    setSponsorings(next)
+  }, [])
+
   const selectRoom = useCallback((roomId: string | null) => {
     const changed = activeRoomRef.current !== roomId
+    if (changed && activeRoomRef.current) {
+      clearRoomSponsorings(activeRoomRef.current)
+    }
     activeRoomRef.current = roomId
     if (changed) {
       setActiveRoomId(roomId)
@@ -596,7 +642,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       setActiveDmMemberId(null)
     }
     setMembersPanelOpen((prev) => (prev === null ? prev : null))
-  }, [])
+  }, [clearRoomSponsorings])
 
   const selectDm = useCallback((memberId: string | null) => {
     activeDmMemberRef.current = memberId
@@ -1150,19 +1196,104 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     }
   }, [refresh])
 
-  const sponsorNewcomer = useCallback(async (memberId: string): Promise<boolean> => {
+  const runSponsor = useCallback((roomId: string, memberId: string): Promise<boolean> => {
+    const key = `${roomId}:${memberId}`
+    if (sponsorInFlightRef.current.has(key)) return Promise.resolve(false)
+    sponsorInFlightRef.current.add(key)
+    const member = (membersByRoomRef.current[roomId] ?? []).find(
+      (item) => item.id === memberId,
+    )
+    const name = member?.displayName ?? 'newcomer'
+    const wasRetry = sponsoringsRef.current[roomId]?.[memberId]?.phase === 'retry'
+    if (!wasRetry) toast(`Sponsoring ${name}…`)
+    const token = ++sponsorTokenCounterRef.current
+    sponsorTokensRef.current.set(key, token)
+    updateSponsorEntry(roomId, memberId, { name, phase: 'sending' })
+    return new Promise<boolean>((resolve) => {
+      let settled = false
+      let timer = 0
+      const finish = (
+        result: { ok: true } | { ok: false; why?: string; timeout?: boolean },
+      ) => {
+        if (settled) return
+        settled = true
+        window.clearTimeout(timer)
+        if (sponsorTokensRef.current.get(key) !== token) {
+          // Left the room: the sponsorship state was cleared there.
+          resolve(false)
+          return
+        }
+        sponsorTokensRef.current.delete(key)
+        sponsorInFlightRef.current.delete(key)
+        if (result.ok) {
+          updateSponsorEntry(roomId, memberId, null)
+          refresh()
+          toast.success(`Sponsored ${name}.`)
+          resolve(true)
+          return
+        }
+        if (result.timeout) {
+          updateSponsorEntry(roomId, memberId, { name, phase: 'retry' })
+          refresh()
+          toast(`Sponsored ${name} here, but the network has not confirmed it yet.`, {
+            action: {
+              label: 'Retry',
+              onClick: () => {
+                void runSponsorRef.current(roomId, memberId)
+              },
+            },
+          })
+          resolve(false)
+          return
+        }
+        const snapshot = readSnapshot()
+        const applied = Boolean(
+          snapshot?.rooms.some(
+            (room) =>
+              room.id === roomId &&
+              (room.members ?? []).some(
+                (item) => item.id === memberId && !item.isNewcomer,
+              ),
+          ),
+        )
+        if (applied) {
+          updateSponsorEntry(roomId, memberId, { name, phase: 'retry' })
+          refresh()
+          toast.error(
+            `Freenet reported an error while sending the sponsorship of ${name}. Your copy of the room has them as a member; the network may not yet.`,
+            {
+              action: {
+                label: 'Retry',
+                onClick: () => {
+                  void runSponsorRef.current(roomId, memberId)
+                },
+              },
+            },
+          )
+        } else {
+          updateSponsorEntry(roomId, memberId, null)
+          refresh()
+          toast.error(`Could not sponsor ${name}. ${result.why ?? 'The room did not accept it.'}`)
+        }
+        resolve(false)
+      }
+      timer = window.setTimeout(
+        () => finish({ ok: false, timeout: true }),
+        SPONSOR_CAP_MS,
+      )
+      bridgeApi
+        .sponsorNewcomer(roomId, memberId)
+        .then(() => finish({ ok: true }))
+        .catch((err) => finish({ ok: false, why: errorMessage(err) }))
+    })
+  }, [refresh, updateSponsorEntry])
+  runSponsorRef.current = runSponsor
+
+  const sponsorNewcomer = useCallback((memberId: string): Promise<boolean> => {
     const roomId = activeRoomRef.current
-    if (!roomId) return false
-    try {
-      await bridgeApi.sponsorNewcomer(roomId, memberId)
-      refresh()
-      return true
-    } catch (err) {
-      toast.error(`Could not sponsor newcomer: ${errorMessage(err)}`)
-      refresh()
-      return false
-    }
-  }, [refresh])
+    if (!roomId) return Promise.resolve(false)
+    return runSponsor(roomId, memberId)
+  }, [runSponsor])
 
   const renameIdentity = useCallback(async (displayName: string): Promise<boolean> => {
     const trimmed = displayName.trim()
@@ -1297,6 +1428,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       viewedRoom,
       archivedRooms,
       identities,
+      sponsorings,
       activeRoomId,
       activeDmMemberId,
       membersPanelOpen,
@@ -1376,6 +1508,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       viewedRoom,
       archivedRooms,
       identities,
+      sponsorings,
       activeRoomId,
       activeDmMemberId,
       membersPanelOpen,

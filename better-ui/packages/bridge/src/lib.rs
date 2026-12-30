@@ -3586,6 +3586,27 @@ fn build_room_json(
         }));
     }
 
+    let reader_vk = record.self_sk.as_ref().map(|sk| sk.verifying_key());
+    let sponsor_offer_json = match river_core::room_state::admission::sponsor::sponsor_offer(
+        state,
+        &record.owner_vk,
+        reader_vk.as_ref(),
+    ) {
+        river_core::room_state::admission::sponsor::SponsorOffer::NotASponsor => {
+            json!({ "kind": "not_a_sponsor" })
+        }
+        river_core::room_state::admission::sponsor::SponsorOffer::RoomNearlyFull { held, max } => {
+            json!({ "kind": "nearly_full", "held": held, "max": max })
+        }
+        river_core::room_state::admission::sponsor::SponsorOffer::Sponsor(newcomers) => json!({
+            "kind": "sponsor",
+            "newcomers": newcomers
+                .into_iter()
+                .map(|n| member_id_string(&n.id))
+                .collect::<Vec<_>>(),
+        }),
+    };
+
     let actions = &state.recent_messages.actions_state;
     let mut messages: Vec<Value> = Vec::new();
     for auth in &state.recent_messages.messages {
@@ -3756,6 +3777,7 @@ fn build_room_json(
         "joined": true,
         "messages": messages,
         "members": members,
+        "sponsorOffer": sponsor_offer_json,
         "identities": identity::room_identities_json(record, kept),
         "selfMemberId": self_id.map(|id| member_id_string(&id)),
         "selfName": self_name,

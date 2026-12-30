@@ -31,7 +31,9 @@ import {
 } from '#/lib/confusable'
 import { useMessageTranslation } from '#/lib/translation'
 import { useLongPress } from '#/lib/use-long-press'
+import type { SponsorMode, SponsorPhase } from '#/lib/sponsor'
 import type { Member, Message } from '#/lib/types'
+import { NewcomerMarker } from '#/components/members/newcomer-marker'
 import { copyToClipboard } from './clipboard'
 import { EmojiPicker } from './emoji-picker'
 import { LinkPreview } from './link-preview'
@@ -52,6 +54,7 @@ export interface MessageActions {
   discardFailedMessage: AppStore['discardFailedMessage']
   returnFailedToDraft: AppStore['returnFailedToDraft']
   banMember: AppStore['banMember']
+  sponsorNewcomer: AppStore['sponsorNewcomer']
   selectDm: AppStore['selectDm']
   setMobileView: AppStore['setMobileView']
 }
@@ -67,6 +70,8 @@ interface MessageItemProps {
   author?: Member
   authorWarning: ImpersonationWarning | null
   canModerate: boolean
+  sponsorMode: SponsorMode
+  sponsorPhase: SponsorPhase | null
   actions: MessageActions
   highlighted: boolean
   onReply: (target: ReplyTarget) => void
@@ -135,6 +140,8 @@ function ChatMessageItem({
   author,
   authorWarning: authorWarningProp,
   canModerate,
+  sponsorMode,
+  sponsorPhase,
   actions,
   highlighted,
   onReply,
@@ -165,6 +172,7 @@ function ChatMessageItem({
     returnFailedToDraft,
     deleteMessage,
     banMember,
+    sponsorNewcomer,
     selectDm,
     setMobileView,
     updateUi,
@@ -343,6 +351,15 @@ function ChatMessageItem({
         {!grouped && (
           <div className="flex flex-wrap items-baseline gap-x-2">
             <span className="text-sm font-semibold text-text">{message.authorName}</span>
+            {author && (author.isNewcomer || sponsorPhase) ? (
+              <NewcomerMarker
+                testId="message-newcomer-badge"
+                name={message.authorName}
+                mode={sponsorMode}
+                phase={sponsorPhase}
+                onSponsor={() => void sponsorNewcomer(author.id)}
+              />
+            ) : null}
             {authorWarning ? (
               <span
                 role="img"

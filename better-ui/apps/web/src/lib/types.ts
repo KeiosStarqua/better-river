@@ -21,6 +21,7 @@ export type {
   ReactionSummary,
   Room,
   SendState,
+  SponsorOffer,
   SyncStatus,
 } from '@better-river/client'
 

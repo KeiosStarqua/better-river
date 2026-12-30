@@ -13,6 +13,11 @@ export interface Identity {
   isCurrent?: boolean
 }
 
+export type SponsorOffer =
+  | { kind: 'not_a_sponsor' }
+  | { kind: 'nearly_full'; held: number; max: number }
+  | { kind: 'sponsor'; newcomers: string[] }
+
 export interface Member {
   id: string
   displayName: string
@@ -80,6 +85,7 @@ export interface Room {
   selfMemberId?: string | null
   selfName?: string | null
   isOwner?: boolean
+  sponsorOffer?: SponsorOffer
   identities?: Identity[]
 }
 
