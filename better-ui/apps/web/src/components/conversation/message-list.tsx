@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { useRouterState } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ArrowDownIcon, ChatCircleIcon } from '@phosphor-icons/react'
+import { ArrowDownIcon, ArrowUpIcon, ChatCircleIcon } from '@phosphor-icons/react'
 import { EmptyState } from '@better-river/ui/components/arc/empty-state/empty-state'
 import { impersonationWarnings } from '#/lib/confusable'
 import { dayKey } from '#/lib/format'
@@ -23,10 +23,10 @@ import type { ReplyTarget } from './types'
 import { useStickyScroll } from './use-sticky-scroll'
 
 const GROUP_WINDOW_MS = 5 * 60_000
-// Render the latest viewport-sized tail first, then reveal older messages in
-// idle batches so switching rooms never blocks a frame on a long history.
+// Render the latest viewport-sized tail first; older messages load a page at a
+// time on demand so switching rooms never blocks a frame on a long history.
 const INITIAL_RENDER_MESSAGES = 14
-const RENDER_BATCH_MESSAGES = 8
+const LOAD_OLDER_BATCH = 30
 const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
 
 interface MessageListProps {
@@ -126,6 +126,14 @@ export function MessageList({
   const [hiddenCount, setHiddenCount] = useState(() =>
     deepLinkTargetId ? 0 : Math.max(0, messages.length - INITIAL_RENDER_MESSAGES),
   )
+  const [renderedRoomId, setRenderedRoomId] = useState(roomId)
+  // Switching rooms reuses this component; reset paging so no messages stay hidden.
+  if (renderedRoomId !== roomId) {
+    setRenderedRoomId(roomId)
+    setHiddenCount(
+      deepLinkTargetId ? 0 : Math.max(0, messages.length - INITIAL_RENDER_MESSAGES),
+    )
+  }
   const highlightTimer = useRef<number | null>(null)
   const highlightedDeepLink = useRef<string | null>(null)
   const pendingJumpRef = useRef<string | null>(null)
@@ -191,28 +199,11 @@ export function MessageList({
     }, 1600)
   }, [roomId, deepLinkTargetId])
 
-  useEffect(() => {
-    if (hiddenCount <= 0) return
-    let cancelled = false
-    const reveal = () => {
-      if (cancelled) return
-      const el = scrollRef.current
-      prependHeightRef.current = el ? el.scrollHeight : null
-      setHiddenCount((count) => Math.max(0, count - RENDER_BATCH_MESSAGES))
-    }
-    let cancel: () => void
-    if (typeof window.requestIdleCallback === 'function') {
-      const id = window.requestIdleCallback(reveal, { timeout: 120 })
-      cancel = () => window.cancelIdleCallback(id)
-    } else {
-      const id = window.setTimeout(reveal, 16)
-      cancel = () => window.clearTimeout(id)
-    }
-    return () => {
-      cancelled = true
-      cancel()
-    }
-  }, [hiddenCount, scrollRef])
+  const loadOlder = useCallback(() => {
+    const el = scrollRef.current
+    prependHeightRef.current = el ? el.scrollHeight : null
+    setHiddenCount((count) => Math.max(0, count - LOAD_OLDER_BATCH))
+  }, [scrollRef])
 
   useIsoLayoutEffect(() => {
     const previousHeight = prependHeightRef.current
@@ -243,7 +234,9 @@ export function MessageList({
     [],
   )
 
-  const visibleMessages = hiddenCount > 0 ? messages.slice(hiddenCount) : messages
+  const hiddenCountClamped = Math.min(hiddenCount, messages.length)
+  const visibleMessages =
+    hiddenCountClamped > 0 ? messages.slice(hiddenCountClamped) : messages
   const rows: ReactNode[] = []
   let prev: Message | undefined
   let prevDay: string | null = null
@@ -329,7 +322,22 @@ export function MessageList({
             />
           </div>
         ) : (
-          <div className="flex min-h-full flex-col justify-end pb-3">{rows}</div>
+          <div className="flex min-h-full flex-col justify-end pb-3">
+            {hiddenCountClamped > 0 && (
+              <div className="flex justify-center px-4 pb-2 pt-1">
+                <button
+                  type="button"
+                  onClick={loadOlder}
+                  data-testid="load-older-messages"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-panel px-3 py-1.5 text-xs font-medium text-text shadow-sm transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                >
+                  <ArrowUpIcon className="size-3.5" aria-hidden="true" />
+                  Load older messages
+                </button>
+              </div>
+            )}
+            {rows}
+          </div>
         )}
       </div>
       {!atBottom && messages.length > 0 && (
