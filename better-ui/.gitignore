@@ -17,6 +17,9 @@ dist-ssr
 __unconfig*
 todos.json
 coverage
+e2e/.e2e-origins*.json
+e2e/.results
+e2e/.report
 
 # Rust build artifacts and generated wasm-bindgen output
 target/

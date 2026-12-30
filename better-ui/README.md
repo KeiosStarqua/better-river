@@ -8,7 +8,11 @@ pnpm dev          # builds the bridge, then serves web on http://localhost:3000
 pnpm build        # bridge + client check + web production build
 pnpm typecheck    # builds the bridge first, then runs turbo typecheck
 pnpm build:bridge # rebuild only the browser WASM bridge
+pnpm test:e2e     # Playwright Chromium E2E against the real local Freenet node
+pnpm typecheck:e2e
 ```
+
+End-to-end UI tests live in `e2e/` (Playwright + Chromium new headless, real local node, isolated test origins per run). See `e2e/README.md` for prerequisites (`fdev`, local node on `127.0.0.1:7509`), how isolation/token injection works, fixtures and the feature coverage matrix.
 
 ## Workspaces
 
