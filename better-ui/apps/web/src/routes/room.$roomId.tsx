@@ -5,7 +5,7 @@ import { ConversationLoading } from '#/components/conversation/conversation-load
 import { MessageInput } from '#/components/conversation/message-input'
 import { MessageList } from '#/components/conversation/message-list'
 import { RoomHeader } from '#/components/conversation/room-header'
-import { draftKey, useAppStore } from '#/lib/store'
+import { useAppStore } from '#/lib/store'
 import type { Member } from '#/lib/types'
 
 export const Route = createFileRoute('/room/$roomId')({
@@ -54,8 +54,6 @@ function RoomPage() {
     selectRoom,
     markRoomRead,
     setDraftReply,
-    drafts,
-    identity,
     rooms,
     loaded,
     messagesByRoom,
@@ -81,7 +79,6 @@ function RoomPage() {
 
   const messages = messagesByRoom[roomId] ?? []
   const members = membersByRoom[roomId] ?? collectMembers(membersByRoom)
-  const replyTarget = drafts[draftKey(roomId, identity.id)]?.replyTo ?? null
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
@@ -96,8 +93,6 @@ function RoomPage() {
         roomId={room.id}
         members={members}
         placeholder={`Message ${room.name}`}
-        replyTo={replyTarget}
-        onCancelReply={() => setDraftReply(room.id, null)}
       />
     </div>
   )

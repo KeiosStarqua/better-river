@@ -24,11 +24,8 @@ import {
   type BridgeViewedRoom,
 } from '@better-river/client'
 import { installCopySelectionHandler } from './copy-selection'
-import {
-  applyPinnedRooms,
-  loadPinnedRoomIds,
-  savePinnedRoomIds,
-} from './room-pinning'
+import { updateDraft } from './drafts'
+import { applyPinnedRooms } from './room-pinning'
 import { translationManager } from './translation'
 import {
   installNotificationBridge,
@@ -43,7 +40,6 @@ import type {
   CreateRoomInput,
   DiscoverRoom,
   DmThread,
-  Draft,
   DraftReply,
   Identity,
   Invitation,
@@ -263,7 +259,6 @@ export interface AppStore {
   loaded: boolean
   theme: ThemeMode
   notificationPrefs: Record<string, RoomNotificationPrefs>
-  drafts: Record<string, Draft>
   ui: AppUiState
 
   selectRoom: (roomId: string | null) => void
@@ -362,10 +357,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [notificationPrefs, setNotificationPrefs] = useState<
     Record<string, RoomNotificationPrefs>
   >(() => loadRoomNotificationPrefs())
-  const [pinnedRoomIds] = useState(loadPinnedRoomIds)
-  const pinnedRoomIdsRef = useRef(pinnedRoomIds)
   const [ui, setUi] = useState<AppUiState>(emptyUi)
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const activeRoomRef = useRef<string | null>(null)
   const roomsRef = useRef<Room[]>([])
   const activeDmMemberRef = useRef<string | null>(null)
@@ -485,7 +477,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     if (!snapshot) return
     const next = applySnapshotToState(snapshot, activeRoomRef.current)
     processSnapshotNotifications(snapshot, next)
-    setRooms(applyPinnedRooms(next.rooms, pinnedRoomIdsRef.current))
+    setRooms(applyPinnedRooms(next.rooms))
     setMessagesByRoom(next.messagesByRoom)
     setMembersByRoom(next.membersByRoom)
     setDmThreads(next.dmThreads)
@@ -513,7 +505,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       if (cancelled) return
       const next = applySnapshotToState(snapshot, activeRoomRef.current)
       processSnapshotNotifications(snapshot, next)
-      setRooms(applyPinnedRooms(next.rooms, pinnedRoomIdsRef.current))
+      setRooms(applyPinnedRooms(next.rooms))
       setMessagesByRoom(next.messagesByRoom)
       setMembersByRoom(next.membersByRoom)
       setDmThreads(next.dmThreads)
@@ -572,31 +564,17 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const setDraftText = useCallback((roomId: string, text: string) => {
-    const key = draftKey(roomId, identity.id)
-    setDrafts((prev) => {
-      const current = prev[key] ?? { text: '', replyTo: null }
-      if (current.text === text) return prev
-      return { ...prev, [key]: { ...current, text } }
-    })
+    updateDraft(draftKey(roomId, identity.id), (current) => ({ ...current, text }))
   }, [identity.id])
 
   const setDraftReply = useCallback((roomId: string, reply: DraftReply | null) => {
-    const key = draftKey(roomId, identity.id)
-    setDrafts((prev) => {
-      const current = prev[key] ?? { text: '', replyTo: null }
-      return { ...prev, [key]: { ...current, replyTo: reply } }
-    })
+    updateDraft(draftKey(roomId, identity.id), (current) => ({ ...current, replyTo: reply }))
   }, [identity.id])
 
   const clearDraft = useCallback((roomId: string, ifText?: string) => {
-    const key = draftKey(roomId, identity.id)
-    setDrafts((prev) => {
-      const current = prev[key]
-      if (!current) return prev
-      if (ifText !== undefined && current.text !== ifText) return prev
-      const next = { ...prev }
-      delete next[key]
-      return next
+    updateDraft(draftKey(roomId, identity.id), (current) => {
+      if (ifText !== undefined && current.text !== ifText) return current
+      return null
     })
   }, [identity.id])
 
@@ -677,8 +655,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     }
     if (message) {
       const key = draftKey(roomId, identity.id)
-      setDrafts((prev) => {
-        const current = prev[key] ?? { text: '', replyTo: null }
+      updateDraft(key, (current) => {
         const failed = message.body
         const text =
           !current.text.trim() || current.text === failed
@@ -691,7 +668,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
               preview: message.replyTo.preview,
             }
           : current.replyTo
-        return { ...prev, [key]: { text, replyTo } }
+        return { text, replyTo }
       })
     }
     refresh()
@@ -969,17 +946,20 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
     }
     if (patch.pinned !== undefined) {
-      if (patch.pinned) pinnedRoomIdsRef.current.add(roomId)
-      else pinnedRoomIdsRef.current.delete(roomId)
-      savePinnedRoomIds(pinnedRoomIdsRef.current)
+      try {
+        await bridgeApi.updateRoomPinned(roomId, patch.pinned)
+      } catch (err) {
+        toast.error(`Could not update room pin: ${errorMessage(err)}`)
+        refresh()
+        return false
+      }
     }
     refresh()
-    // Local-only fields: pinned, unread counters.
-    if (!synced && patch.topic === undefined) {
+    // Local-only fields: unread counters.
+    if (!synced && patch.topic === undefined && patch.pinned === undefined) {
       setRooms((prev) =>
         applyPinnedRooms(
           prev.map((room) => (room.id === roomId ? { ...room, ...patch } : room)),
-          pinnedRoomIdsRef.current,
         ),
       )
     }
@@ -1083,7 +1063,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const next = [...prev]
       const [item] = next.splice(index, 1)
       next.splice(target, 0, item)
-      return applyPinnedRooms(next, pinnedRoomIdsRef.current)
+      return applyPinnedRooms(next)
     })
   }, [])
 
@@ -1096,7 +1076,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const next = [...prev]
       const [item] = next.splice(index, 1)
       next.splice(toIndex, 0, item)
-      return applyPinnedRooms(next, pinnedRoomIdsRef.current)
+      return applyPinnedRooms(next)
     })
   }, [])
 
@@ -1314,7 +1294,6 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       loaded,
       theme,
       notificationPrefs,
-      drafts,
       ui,
       selectRoom,
       selectDm,
@@ -1394,7 +1373,6 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       loaded,
       theme,
       notificationPrefs,
-      drafts,
       ui,
       selectRoom,
       selectDm,

@@ -15,9 +15,9 @@ import {
 import { cn } from '@better-river/ui/lib/utils'
 import { avatarStyle, initials } from '#/lib/format'
 import { draftKey, useAppStore } from '#/lib/store'
+import { useDraft } from '#/lib/drafts'
 import type { Member } from '#/lib/types'
 import { EmojiPicker } from './emoji-picker'
-import type { ReplyTarget } from './types'
 
 interface MentionTrigger {
   start: number
@@ -40,20 +40,19 @@ interface MessageInputProps {
   roomId: string
   members: Member[]
   placeholder?: string
-  replyTo?: ReplyTarget | null
-  onCancelReply?: () => void
 }
 
 export function MessageInput({
   roomId,
   members,
   placeholder = 'Message',
-  replyTo = null,
-  onCancelReply,
 }: MessageInputProps) {
-  const { identity, drafts, setDraftText, clearDraft, sendMessage } = useAppStore()
-  const body = drafts[draftKey(roomId, identity.id)]?.text ?? ''
+  const { identity, setDraftText, clearDraft, setDraftReply, sendMessage } = useAppStore()
+  const draft = useDraft(draftKey(roomId, identity.id))
+  const body = draft.text
+  const replyTo = draft.replyTo
   const setBody = (next: string) => setDraftText(roomId, next)
+  const onCancelReply = () => setDraftReply(roomId, null)
   const [mention, setMention] = useState<MentionTrigger | null>(null)
   const [mentionIndex, setMentionIndex] = useState(0)
   const dismissedRef = useRef(false)
