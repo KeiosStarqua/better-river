@@ -20,6 +20,7 @@ import {
   PencilSimpleIcon,
   PlusIcon,
   PushPinIcon,
+  SignOutIcon,
   SunIcon,
   TrayIcon,
   XIcon,
@@ -324,6 +325,15 @@ function RoomRow({
           >
             <CheckCircleIcon className="size-4" aria-hidden="true" />
             Mark read
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={() => store.updateUi({ leaveRoomId: room.id })}
+            data-testid={`leave-room-action-${room.id}`}
+          >
+            <SignOutIcon className="size-4" aria-hidden="true" />
+            Leave room
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

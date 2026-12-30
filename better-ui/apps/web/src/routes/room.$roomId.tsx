@@ -56,11 +56,13 @@ function RoomPage() {
 
   const room = rooms.find((item) => item.id === roomId)
   // Public rooms the user hasn't joined still open in the read-only viewer.
+  // Skip while leaving: the room is gone before the modal redirects away.
+  const leaving = store.ui.leaveRoomId === roomId
   useEffect(() => {
-    if (loaded && !room) {
+    if (loaded && !room && !leaving) {
       void navigate({ to: '/public-room', search: { room: roomId }, replace: true })
     }
-  }, [loaded, room, roomId, navigate])
+  }, [loaded, room, roomId, leaving, navigate])
   if (!room) {
     return (
       <ConversationLoading

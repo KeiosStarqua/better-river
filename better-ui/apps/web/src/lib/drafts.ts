@@ -36,6 +36,15 @@ export function updateDraft(key: string, updater: (current: Draft) => Draft | nu
   notify(key)
 }
 
+export function clearDraftsForRoom(roomId: string): void {
+  const prefix = `${roomId}:`
+  for (const key of Array.from(drafts.keys())) {
+    if (!key.startsWith(prefix)) continue
+    drafts.delete(key)
+    notify(key)
+  }
+}
+
 export function useDraft(key: string): Draft {
   const subscribe = useCallback((listener: () => void) => subscribeDraft(key, listener), [key])
   const getSnapshot = useCallback(() => readDraft(key), [key])

@@ -97,6 +97,7 @@ export interface AppUiState {
   joinWithCodeOpen: boolean
   editRoomId: string | null
   notificationRoomId: string | null
+  leaveRoomId: string | null
   memberInfoId: string | null
   inviteMemberOpen: boolean
   switchIdentityOpen: boolean

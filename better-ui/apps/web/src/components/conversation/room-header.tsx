@@ -5,6 +5,7 @@ import {
   LinkIcon,
   LockIcon,
   PencilIcon,
+  SignOutIcon,
   UserPlusIcon,
   UsersIcon,
 } from '@phosphor-icons/react'
@@ -13,6 +14,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@better-river/ui/components/dropdown-menu'
 import {
@@ -195,6 +197,15 @@ export function RoomHeader({ room }: { room: Room }) {
             <DropdownMenuItem onSelect={() => updateUi({ inviteMemberOpen: true })}>
               <UserPlusIcon aria-hidden="true" />
               Invite member
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={() => updateUi({ leaveRoomId: room.id })}
+              data-testid="room-header-leave"
+            >
+              <SignOutIcon aria-hidden="true" />
+              Leave room
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

@@ -24,7 +24,7 @@ import {
   type BridgeViewedRoom,
 } from '@better-river/client'
 import { installCopySelectionHandler } from './copy-selection'
-import { updateDraft } from './drafts'
+import { clearDraftsForRoom, updateDraft } from './drafts'
 import { applyOptimisticReaction, reconcileMessagesByRoom } from './reactions'
 import { applyPinnedRooms } from './room-pinning'
 import { SPONSOR_CAP_MS, type SponsoringsByRoom, type SponsorPending } from './sponsor'
@@ -61,6 +61,7 @@ const EMPTY_UI: AppUiState = {
   joinWithCodeOpen: false,
   editRoomId: null,
   notificationRoomId: null,
+  leaveRoomId: null,
   memberInfoId: null,
   inviteMemberOpen: false,
   switchIdentityOpen: false,
@@ -314,6 +315,7 @@ export interface AppStore {
   dismissOlderOffer: (roomId: string, identityId: string) => void
   createRoom: (input: CreateRoomInput) => Promise<string | null>
   updateRoom: (roomId: string, patch: Partial<Room>) => Promise<boolean>
+  leaveRoom: (roomId: string) => Promise<boolean>
   joinRoom: (discoverId: string) => Promise<string | null>
   retryDiscover: () => void
   acceptInvitation: (invitationId: string) => Promise<string | null>
@@ -1031,6 +1033,26 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     return true
   }, [rooms, refresh])
 
+  const leaveRoom = useCallback(async (roomId: string): Promise<boolean> => {
+    const room = roomsRef.current.find((item) => item.id === roomId)
+    try {
+      await bridgeApi.leaveRoom(roomId)
+    } catch (err) {
+      toast.error(`Could not leave room: ${errorMessage(err)}`)
+      refresh()
+      return false
+    }
+    clearDraftsForRoom(roomId)
+    clearRoomSponsorings(roomId)
+    if (activeRoomRef.current === roomId) {
+      activeRoomRef.current = null
+      setActiveRoomId(null)
+    }
+    refresh()
+    toast.success(`Left ${room?.name ?? 'room'}`)
+    return true
+  }, [clearRoomSponsorings, refresh])
+
   const joinRoom = useCallback(async (discoverId: string): Promise<string | null> => {
     try {
       const nickname = profileNameForNewRoom(identity)
@@ -1471,6 +1493,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       dismissOlderOffer,
       createRoom,
       updateRoom,
+      leaveRoom,
       joinRoom,
       retryDiscover,
       acceptInvitation,
@@ -1548,6 +1571,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       dismissOlderOffer,
       createRoom,
       updateRoom,
+      leaveRoom,
       joinRoom,
       retryDiscover,
       acceptInvitation,

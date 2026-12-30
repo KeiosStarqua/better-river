@@ -3,6 +3,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { CreateRoomModal } from '#/components/rooms/create-room-modal'
 import { JoinWithCodeModal } from '#/components/rooms/join-with-code-modal'
 import { EditRoomModal } from '#/components/rooms/edit-room-modal'
+import { LeaveRoomModal } from '#/components/rooms/leave-room-modal'
 import { NotificationModal } from '#/components/rooms/notification-modal'
 import { ReceiveInvitationModal } from '#/components/invites/receive-invitation-modal'
 import { MemberInfoModal } from '#/components/members/member-info-modal'
@@ -31,6 +32,7 @@ export function ModalHost() {
       <CreateRoomModal />
       <JoinWithCodeModal />
       <EditRoomModal />
+      <LeaveRoomModal />
       <NotificationModal />
       <ReceiveInvitationModal />
       <MemberInfoModal />
