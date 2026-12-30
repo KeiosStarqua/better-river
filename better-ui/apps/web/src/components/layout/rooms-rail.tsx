@@ -4,16 +4,13 @@ import {
   ArchiveIcon,
   ArrowDownIcon,
   ArrowUpIcon,
-  ArrowsLeftRightIcon,
   BellIcon,
-  CaretDownIcon,
   CheckCircleIcon,
   CompassIcon,
   DesktopIcon,
   DotsThreeVerticalIcon,
-  GearIcon,
   DotsSixVerticalIcon,
-  KeyIcon,
+  GearIcon,
   LockIcon,
   MagnifyingGlassIcon,
   MoonIcon,
@@ -1159,80 +1156,6 @@ export function RoomsRail() {
           <GearIcon className="size-4 shrink-0" aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate">Settings</span>
         </Link>
-
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              className="mt-1 flex w-full items-center gap-2 rounded-lg p-1.5 text-left outline-none transition-colors hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-row-hover"
-              aria-label={`Account menu for ${store.identity.displayName}`}
-              data-testid="identity-menu-button"
-            >
-              <AvatarDisc
-                name={store.identity.displayName}
-                hue={store.identity.avatarHue}
-              />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold text-text">
-                  {store.identity.displayName}
-                </span>
-                <span className="block truncate text-xs text-text-muted">
-                  @{store.identity.shortHandle}
-                </span>
-              </span>
-              <CaretDownIcon
-                className="size-3.5 shrink-0 text-text-muted"
-                aria-hidden="true"
-              />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent side="top" align="start" sideOffset={6} className="w-56">
-            <DropdownMenuLabel className="flex flex-col">
-              <span className="truncate text-sm font-semibold text-foreground">
-                {store.identity.displayName}
-              </span>
-              <span className="truncate text-xs font-normal text-muted-foreground">
-                @{store.identity.shortHandle}
-              </span>
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onSelect={() => store.updateUi({ switchIdentityOpen: true })}
-              data-testid="identity-switch-button"
-            >
-              <ArrowsLeftRightIcon className="size-4" aria-hidden="true" />
-              Switch identity
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() => store.updateUi({ joinWithCodeOpen: true })}
-              data-testid="identity-join-code-button"
-            >
-              <KeyIcon className="size-4" aria-hidden="true" />
-              Join with code
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem asChild>
-              <Link
-                to="/invites"
-                onClick={() => store.setMobileView('chat')}
-                data-testid="identity-invites-link"
-              >
-                <TrayIcon className="size-4" aria-hidden="true" />
-                Invites
-              </Link>
-            </DropdownMenuItem>
-            <DropdownMenuItem asChild>
-              <Link
-                to="/settings"
-                onClick={() => store.setMobileView('chat')}
-                data-testid="identity-settings-link"
-              >
-                <GearIcon className="size-4" aria-hidden="true" />
-                Settings
-              </Link>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
       </footer>
     </aside>
   )

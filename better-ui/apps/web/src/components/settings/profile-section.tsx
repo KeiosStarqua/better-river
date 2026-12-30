@@ -36,11 +36,16 @@ export function ProfileSection() {
     toast.success('Display name updated')
   }
 
+  const activeRoom = store.rooms.find((room) => room.id === store.activeRoomId)
   return (
     <SectionCard
       id="profile"
       title="Profile"
-      description="How you appear to other members in rooms and direct messages."
+      description={
+        activeRoom
+          ? `How you appear in ${activeRoom.name}. Each room has its own identity and nickname.`
+          : 'How you appear in rooms. Each room has its own identity and nickname.'
+      }
       icon={<UserIcon className="size-4" />}
     >
       <div className="flex items-center gap-3 rounded-lg border border-border bg-surface/40 p-3">
@@ -63,7 +68,7 @@ export function ProfileSection() {
           </p>
         </div>
         <Badge variant="outline" className="hidden shrink-0 sm:inline-flex">
-          Local identity
+          {activeRoom ? 'Room identity' : 'Local identity'}
         </Badge>
       </div>
 

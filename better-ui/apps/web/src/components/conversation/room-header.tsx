@@ -31,6 +31,7 @@ import {
 } from '#/lib/format'
 import { useAppStore } from '#/lib/store'
 import type { Room } from '#/lib/types'
+import { IdentityMenu } from '#/components/layout/identity-menu'
 import { copyToClipboard } from './clipboard'
 import { Markdown } from './markdown'
 
@@ -129,7 +130,8 @@ export function RoomHeader({ room }: { room: Room }) {
         )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-0.5">
+      <div className="flex shrink-0 items-center gap-2">
+        <div className="flex items-center gap-0.5">
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -209,6 +211,8 @@ export function RoomHeader({ room }: { room: Room }) {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        </div>
+        <IdentityMenu roomName={room.name} />
       </div>
     </header>
   )
