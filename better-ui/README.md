@@ -16,6 +16,7 @@ pnpm build:bridge # rebuild only the browser WASM bridge
   - `/room/$roomId` — rooms, message history, markdown, reactions, replies, composer with mentions
   - `/dm/$memberId` — direct message threads
   - `/discover` — public room discovery and join
+  - `/identities` — dashboard of your identities across joined rooms and the rooms connected to each key
   - `/invites` — pending invitations and invite-code entry
   - `/settings` — profile, appearance, notifications, on-device translation, privacy, network
 - `packages/client` — `@better-river/client` TypeScript SDK: bridge lifecycle (`initFreenet`), node WebSocket endpoint selection, typed `bridgeApi`, shared domain types. `apps/web` imports Freenet access only from here.

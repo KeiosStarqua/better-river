@@ -288,6 +288,7 @@ export interface AppStore {
   viewedRoom: BridgeViewedRoom | null
   archivedRooms: BridgeArchivedState
   identities: BridgeIdentity[]
+  identitiesByRoom: Record<string, BridgeIdentity[]>
   sponsorings: SponsoringsByRoom
   activeRoomId: string | null
   activeDmMemberId: string | null
@@ -1468,6 +1469,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       viewedRoom,
       archivedRooms,
       identities,
+      identitiesByRoom,
       sponsorings,
       activeRoomId,
       activeDmMemberId,
@@ -1549,6 +1551,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       viewedRoom,
       archivedRooms,
       identities,
+      identitiesByRoom,
       sponsorings,
       activeRoomId,
       activeDmMemberId,

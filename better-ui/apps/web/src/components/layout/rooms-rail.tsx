@@ -11,6 +11,7 @@ import {
   DotsThreeVerticalIcon,
   DotsSixVerticalIcon,
   GearIcon,
+  IdentificationCardIcon,
   LockIcon,
   MagnifyingGlassIcon,
   MoonIcon,
@@ -1118,6 +1119,21 @@ export function RoomsRail() {
       </Tabs>
 
       <footer className="flex shrink-0 flex-col gap-1 border-t border-border p-2">
+        <Link
+          to="/identities"
+          onClick={() => store.setMobileView('chat')}
+          aria-current={pathname === '/identities' ? 'page' : undefined}
+          className={cn(
+            'flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+            pathname === '/identities'
+              ? 'bg-accent-soft text-link'
+              : 'text-text hover:bg-row-hover',
+          )}
+          data-testid="rail-identities-link"
+        >
+          <IdentificationCardIcon className="size-4 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">Identities</span>
+        </Link>
         <Link
           to="/invites"
           onClick={() => store.setMobileView('chat')}

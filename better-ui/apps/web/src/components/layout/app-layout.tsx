@@ -22,10 +22,11 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
   const isConversation =
     pathname.startsWith('/room/') || pathname.startsWith('/dm/')
-  // Full-width pages (discover, invites, settings, public room) belong to the
-  // Rooms section on mobile, not to the Chat tab.
+  // Full-width pages (discover, identities, invites, settings, public room)
+  // belong to the Rooms section on mobile, not to the Chat tab.
   const isFullPage =
     pathname === '/discover' ||
+    pathname === '/identities' ||
     pathname === '/invites' ||
     pathname === '/settings' ||
     pathname.startsWith('/public-room')
