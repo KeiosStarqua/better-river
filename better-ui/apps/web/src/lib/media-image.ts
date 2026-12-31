@@ -1,16 +1,25 @@
 // Browser image preparation: decode, strip metadata by re-encoding to WebP,
-// and build a bounded thumbnail (same limits as FreeMedia v1).
+// and build a bounded thumbnail (same limits as FreeMedia v1). GIF keeps its
+// original bytes so animation survives; its thumbnail is built from frame one.
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 const MAX_PIXELS = 40_000_000
 const MAX_EDGE = 16384
 const MAX_THUMB_BYTES = 32 * 1024
 const THUMB_EDGE = 512
 
-const EXT = { 'image/webp': '.webp', 'image/jpeg': '.jpg', 'image/png': '.png' } as const
+const EXT = { 'image/webp': '.webp', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif' } as const
 type ImageMime = keyof typeof EXT
 
 function normalizeMime(type: string): ImageMime | null {
-  return type === 'image/webp' || type === 'image/jpeg' || type === 'image/png' ? type : null
+  return type === 'image/webp' || type === 'image/jpeg' || type === 'image/png' || type === 'image/gif'
+    ? type
+    : null
+}
+
+export function isGifBytes(bytes: Uint8Array): boolean {
+  if (bytes.length < 6) return false
+  const sig = String.fromCharCode(bytes[0]!, bytes[1]!, bytes[2]!, bytes[3]!, bytes[4]!, bytes[5]!)
+  return sig === 'GIF87a' || sig === 'GIF89a'
 }
 
 function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {
@@ -73,6 +82,12 @@ export async function makeThumbnail(
 export async function prepareBrowserImage(file: File) {
   const mimeIn = String(file.type || '').toLowerCase()
   if (!/^image\/(png|jpeg|webp|gif)$/.test(mimeIn)) throw Error('Unsupported image type (PNG, JPEG, WebP or GIF)')
+  const gifInput = mimeIn === 'image/gif'
+  let gifBytes: Uint8Array | null = null
+  if (gifInput) {
+    gifBytes = new Uint8Array(await file.arrayBuffer())
+    if (!isGifBytes(gifBytes)) throw Error('Could not decode this image')
+  }
   let bmp: ImageBitmap
   try {
     bmp = await createImageBitmap(file)
@@ -82,26 +97,34 @@ export async function prepareBrowserImage(file: File) {
   try {
     if (bmp.width > MAX_EDGE || bmp.height > MAX_EDGE || bmp.width * bmp.height > MAX_PIXELS)
       throw Error('Image dimensions exceed limits')
-    const canvas = document.createElement('canvas')
-    canvas.width = bmp.width
-    canvas.height = bmp.height
-    canvas.getContext('2d')!.drawImage(bmp, 0, 0)
-    let blob = await canvasToBlob(canvas, 'image/webp', 0.86)
-    let bytes = new Uint8Array(await blob.arrayBuffer())
-    let mime = normalizeMime(blob.type)
-    if (mime !== 'image/webp' || !isWebp(bytes)) {
-      // Safari/iOS silently returns PNG for a requested image/webp. Re-encode
-      // to a supported format instead of storing multi-MiB PNG as WebP.
-      const target: ImageMime = hasTransparency(bmp) ? 'image/png' : 'image/jpeg'
-      if (!(target === 'image/png' && mime === 'image/png')) {
-        blob = await canvasToBlob(canvas, target, 0.86)
-        bytes = new Uint8Array(await blob.arrayBuffer())
+    let bytes: Uint8Array
+    let mime: ImageMime | null
+    if (gifBytes) {
+      bytes = gifBytes
+      mime = 'image/gif'
+    } else {
+      const canvas = document.createElement('canvas')
+      canvas.width = bmp.width
+      canvas.height = bmp.height
+      canvas.getContext('2d')!.drawImage(bmp, 0, 0)
+      let blob = await canvasToBlob(canvas, 'image/webp', 0.86)
+      bytes = new Uint8Array(await blob.arrayBuffer())
+      mime = normalizeMime(blob.type)
+      if (mime !== 'image/webp' || !isWebp(bytes)) {
+        // Safari/iOS silently returns PNG for a requested image/webp. Re-encode
+        // to a supported format instead of storing multi-MiB PNG as WebP.
+        const target: ImageMime = hasTransparency(bmp) ? 'image/png' : 'image/jpeg'
+        if (!(target === 'image/png' && mime === 'image/png')) {
+          blob = await canvasToBlob(canvas, target, 0.86)
+          bytes = new Uint8Array(await blob.arrayBuffer())
+        }
+        mime = normalizeMime(blob.type) || target
       }
-      mime = normalizeMime(blob.type) || target
     }
     if (!mime) throw Error('Image encoding failed')
     if (bytes.length > MAX_IMAGE_BYTES) throw Error('Image too large after optimization')
-    const thumb = await makeThumbnail(bmp, mime)
+    // FreeMedia thumbnails only allow PNG/JPEG/WebP.
+    const thumb = await makeThumbnail(bmp, mime === 'image/gif' ? 'image/webp' : mime)
     const base = (file.name.replace(/\.[^.]+$/, '') || 'image').slice(0, 200)
     return {
       name: base + EXT[mime],
