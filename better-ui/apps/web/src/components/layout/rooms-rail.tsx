@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   ArchiveIcon,
   ArrowDownIcon,
@@ -462,9 +463,11 @@ export function RoomsRail() {
   const [openingRoom, setOpeningRoom] = useState(false)
   const [mentionsOpen, setMentionsOpen] = useState(false)
   const [archivedDmsOpen, setArchivedDmsOpen] = useState(false)
+  const [draggingRoom, setDraggingRoom] = useState(false)
   const [railTab, setRailTab] = useState<'rooms' | 'dms'>(() =>
     pathname.startsWith('/dm/') ? 'dms' : 'rooms',
   )
+  const roomListRef = useRef<HTMLDivElement>(null)
 
   // Keep the rail on the section of the conversation that was opened from
   // elsewhere (avatar menu, mobile Chat tab, deep link).
@@ -525,6 +528,15 @@ export function RoomsRail() {
         room.id.toLowerCase().includes(q),
     )
   }, [query, store.rooms])
+
+  const roomVirtualizer = useVirtualizer({
+    count: filteredRooms.length,
+    getScrollElement: () => roomListRef.current,
+    estimateSize: () => 64,
+    // Mount every row during drag so dnd-kit keeps all sortable targets registered.
+    overscan: draggingRoom ? filteredRooms.length : 6,
+    getItemKey: (index) => filteredRooms[index].id,
+  })
 
   async function openRoomByKey(candidate: string) {
     if (openingRoom) return
@@ -944,15 +956,15 @@ export function RoomsRail() {
       <TabsContent
         value="rooms"
         data-testid="rail-panel-rooms"
-        className="min-h-0 flex-1 overflow-y-auto px-2 pb-3"
+        className="flex min-h-0 flex-1 flex-col overflow-hidden px-2 pb-3"
       >
-        <div data-testid="room-list" className="flex flex-col gap-0.5">
+        <div data-testid="room-list" className="flex min-h-0 flex-1 flex-col">
           {roomKeyQuery && !roomKeyJoined ? (
             <button
               type="button"
               disabled={openingRoom}
               onClick={() => void openRoomByKey(roomKeyQuery)}
-              className="mx-1 flex items-center gap-2 rounded-lg border border-border bg-panel px-3 py-2 text-left text-xs text-text transition-colors hover:bg-surface-hover disabled:opacity-60"
+              className="mx-1 mb-0.5 flex shrink-0 items-center gap-2 rounded-lg border border-border bg-panel px-3 py-2 text-left text-xs text-text transition-colors hover:bg-surface-hover disabled:opacity-60"
               data-testid="room-search-open-room"
             >
               <AvatarDisc
@@ -1007,33 +1019,54 @@ export function RoomsRail() {
                 Clear search
               </button>
             </div>
-          ) : (
-            <DragDropProvider
-              onDragEnd={(event) => {
-                if (event.canceled) return
-                const { source } = event.operation
-                if (!isSortable(source)) return
-                if (source.initialIndex !== source.index) {
-                  store.moveRoom(String(source.id), source.index)
-                }
-              }}
-            >
-            {filteredRooms.map((room, filteredIndex) => {
-              const active = pathname === `/room/${room.id}`
-              const roomIndex = store.rooms.findIndex((item) => item.id === room.id)
-              return (
-                <RoomRow
-                  key={room.id}
-                  room={room}
-                  filteredIndex={filteredIndex}
-                  roomIndex={roomIndex}
-                  active={active}
-                  dragDisabled={query.trim().length > 0}
-                />
-              )
-            })}
-            </DragDropProvider>
-          )}
+          ) : filteredRooms.length > 0 ? (
+            <div ref={roomListRef} className="min-h-0 flex-1 overflow-y-auto">
+              <div
+                className="relative w-full"
+                style={{ height: roomVirtualizer.getTotalSize() }}
+              >
+                <DragDropProvider
+                  onDragStart={() => setDraggingRoom(true)}
+                  onDragEnd={(event) => {
+                    setDraggingRoom(false)
+                    if (event.canceled) return
+                    const { source } = event.operation
+                    if (!isSortable(source)) return
+                    if (source.initialIndex !== source.index) {
+                      store.moveRoom(String(source.id), source.index)
+                    }
+                  }}
+                >
+                  {roomVirtualizer.getVirtualItems().map((virtualRow) => {
+                    const room = filteredRooms[virtualRow.index]
+                    const active = pathname === `/room/${room.id}`
+                    const roomIndex = store.rooms.findIndex(
+                      (item) => item.id === room.id,
+                    )
+                    return (
+                      <div
+                        key={virtualRow.key}
+                        ref={roomVirtualizer.measureElement}
+                        data-index={virtualRow.index}
+                        className="absolute left-0 top-0 w-full pb-0.5"
+                        style={{
+                          transform: `translateY(${virtualRow.start}px)`,
+                        }}
+                      >
+                        <RoomRow
+                          room={room}
+                          filteredIndex={virtualRow.index}
+                          roomIndex={roomIndex}
+                          active={active}
+                          dragDisabled={query.trim().length > 0}
+                        />
+                      </div>
+                    )
+                  })}
+                </DragDropProvider>
+              </div>
+            </div>
+          ) : null}
         </div>
 
         <OlderRooms />
