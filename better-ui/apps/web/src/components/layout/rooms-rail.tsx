@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   ArchiveIcon,
   ArrowDownIcon,
   ArrowUpIcon,
+  AtIcon,
   BellIcon,
   CheckCircleIcon,
   CompassIcon,
@@ -35,7 +37,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@better-river/ui/components/dropdown-menu'
@@ -49,7 +50,9 @@ import {
 import { DragDropProvider } from '@dnd-kit/react'
 import { isSortable, useSortable } from '@dnd-kit/react/sortable'
 import { cn } from '@better-river/ui/lib/utils'
+import { toast } from 'sonner'
 import { OlderRooms } from '#/components/rooms/older-rooms'
+import { NAME_TAG_SEPARATOR } from '#/lib/name-collision'
 import { BetterRiverRoomButton } from '#/components/rooms/better-river-room-button'
 import { useAppStore } from '#/lib/store'
 import { useLongPress } from '#/lib/use-long-press'
@@ -132,6 +135,7 @@ function SortableRoom({
         ref={handleRef}
         type="button"
         disabled={disabled}
+        tabIndex={-1}
         aria-label="Drag to reorder room"
         title="Drag to reorder"
         className="absolute left-0 top-1/2 z-10 flex size-6 -translate-y-1/2 cursor-grab touch-none items-center justify-center rounded text-text-muted opacity-0 transition-opacity hover:bg-surface hover:text-text focus-visible:opacity-100 disabled:cursor-default disabled:opacity-0 group-hover:opacity-100"
@@ -150,12 +154,18 @@ function RoomRow({
   roomIndex,
   active,
   dragDisabled,
+  tabbable,
+  onOpened,
+  onRowKeyDown,
 }: {
   room: Room
   filteredIndex: number
   roomIndex: number
   active: boolean
   dragDisabled: boolean
+  tabbable: boolean
+  onOpened: () => void
+  onRowKeyDown: (event: ReactKeyboardEvent<HTMLAnchorElement>) => void
 }) {
   const store = useAppStore()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -181,7 +191,10 @@ function RoomRow({
         to="/room/$roomId"
         params={{ roomId: room.id }}
         {...longPress}
+        tabIndex={tabbable ? 0 : -1}
+        onKeyDown={onRowKeyDown}
         onClick={() => {
+          onOpened()
           store.selectRoom(room.id)
           store.setMobileView('chat')
         }}
@@ -349,11 +362,15 @@ function DmRow({
   name,
   hue,
   active,
+  tabbable,
+  onOpened,
 }: {
   thread: DmThread
   name: string
   hue: number
   active: boolean
+  tabbable: boolean
+  onOpened: () => void
 }) {
   const store = useAppStore()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -369,7 +386,9 @@ function DmRow({
         to="/dm/$memberId"
         params={{ memberId: thread.memberId }}
         {...longPress}
+        tabIndex={tabbable ? 0 : -1}
         onClick={() => {
+          onOpened()
           store.selectDm(thread.memberId)
           store.setMobileView('chat')
         }}
@@ -431,10 +450,19 @@ function DmRow({
         onClick={(event) => {
           event.preventDefault()
           store.archiveDmThread(thread.roomId, thread.memberId)
+          toast('Conversation archived', {
+            description: 'It returns if either of you sends a new DM.',
+            duration: 8000,
+            action: {
+              label: 'Undo',
+              onClick: () =>
+                store.unarchiveDmThread(thread.roomId, thread.memberId),
+            },
+          })
         }}
         className="absolute right-0 top-1/2 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded text-text-muted opacity-100 transition hover:bg-surface hover:text-danger sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 md:right-1 md:size-6"
       >
-        <XIcon className="size-3" aria-hidden="true" />
+        <ArchiveIcon className="size-3.5" aria-hidden="true" />
       </button>
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger asChild>
@@ -446,9 +474,18 @@ function DmRow({
         <DropdownMenuContent align="end" className="w-48">
           <DropdownMenuItem
             data-testid={`dm-archive-menu-${thread.memberId}`}
-            onSelect={() =>
+            onSelect={() => {
               store.archiveDmThread(thread.roomId, thread.memberId)
-            }
+              toast('Conversation archived', {
+                description: 'It returns if either of you sends a new DM.',
+                duration: 8000,
+                action: {
+                  label: 'Undo',
+                  onClick: () =>
+                    store.unarchiveDmThread(thread.roomId, thread.memberId),
+                },
+              })
+            }}
           >
             <ArchiveIcon className="size-4" aria-hidden="true" />
             Archive conversation
@@ -463,15 +500,25 @@ export function RoomsRail() {
   const store = useAppStore()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const navigate = useNavigate()
-  const [query, setQuery] = useState('')
+  const [roomQuery, setRoomQuery] = useState('')
+  const [dmQuery, setDmQuery] = useState('')
   const [openingRoom, setOpeningRoom] = useState(false)
+  const [openError, setOpenError] = useState<string | null>(null)
   const [mentionsOpen, setMentionsOpen] = useState(false)
   const [archivedDmsOpen, setArchivedDmsOpen] = useState(false)
   const [draggingRoom, setDraggingRoom] = useState(false)
+  const [dmPickerOpen, setDmPickerOpen] = useState(false)
+  const [dmPickerQuery, setDmPickerQuery] = useState('')
   const [railTab, setRailTab] = useState<'rooms' | 'dms'>(() =>
     pathname.startsWith('/dm/') ? 'dms' : 'rooms',
   )
   const roomListRef = useRef<HTMLDivElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const query = railTab === 'rooms' ? roomQuery : dmQuery
+  const setQuery = (next: string) => {
+    if (railTab === 'rooms') setRoomQuery(next)
+    else setDmQuery(next)
+  }
 
   // Keep the rail on the section of the conversation that was opened from
   // elsewhere (avatar menu, mobile Chat tab, deep link).
@@ -479,6 +526,30 @@ export function RoomsRail() {
     if (pathname.startsWith('/dm/')) setRailTab('dms')
     else if (pathname.startsWith('/room/')) setRailTab('rooms')
   }, [pathname])
+
+  // "/" or Ctrl/Cmd+K focuses rail search while the rail is visible.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      const typing =
+        !!target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      const slash =
+        event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey
+      const cmdK =
+        (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k'
+      if (typing || (!slash && !cmdK)) return
+      const input = searchInputRef.current
+      if (!input || input.offsetParent === null) return
+      event.preventDefault()
+      input.focus()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   // Sync the store's theme state with the preference the root script applied.
   useEffect(() => {
@@ -544,24 +615,25 @@ export function RoomsRail() {
 
   async function openRoomByKey(candidate: string) {
     if (openingRoom) return
+    setOpeningRoom(true)
+    setOpenError(null)
     let roomKey = extractRoomKey(candidate)
     if (!roomKey) {
-      setOpeningRoom(true)
       roomKey = await store.resolveRoomInput(candidate)
     }
+    setOpeningRoom(false)
     if (!roomKey) {
-      setOpeningRoom(false)
+      setOpenError('Could not find a room for that link or ID.')
       return
     }
     const existing = store.rooms.find((room) => room.id === roomKey)
     if (!existing) {
-      if (!openingRoom) setOpeningRoom(true)
-      const joinedId = await store.joinRoom(roomKey)
-      setOpeningRoom(false)
-      if (!joinedId) return
-      roomKey = joinedId
-    } else {
-      setOpeningRoom(false)
+      // Unjoined keys open the read-only preview, which shows room details and
+      // handles Join (proof-of-work progress and retry live there).
+      setQuery('')
+      store.setMobileView('chat')
+      void navigate({ to: '/public-room', search: { room: roomKey } })
+      return
     }
     setQuery('')
     store.selectRoom(roomKey)
@@ -576,6 +648,24 @@ export function RoomsRail() {
         if (!byId.has(member.id)) byId.set(member.id, member)
       }
     }
+    const roomsByMember = new Map<string, string[]>()
+    const roomNameById = new Map(store.rooms.map((room) => [room.id, room.name]))
+    for (const [roomId, members] of Object.entries(store.membersByRoom)) {
+      const roomName = roomNameById.get(roomId)
+      if (!roomName) continue
+      for (const member of members) {
+        if (
+          member.isSelf ||
+          member.isBanned ||
+          member.id === store.identity.id
+        ) {
+          continue
+        }
+        const names = roomsByMember.get(member.id) ?? []
+        if (!names.includes(roomName)) names.push(roomName)
+        roomsByMember.set(member.id, names)
+      }
+    }
     const others = [...byId.values()]
       .filter(
         (member) =>
@@ -584,8 +674,23 @@ export function RoomsRail() {
           !member.isBanned,
       )
       .sort((a, b) => a.displayName.localeCompare(b.displayName))
+      .map((member) => ({
+        member,
+        roomNames: roomsByMember.get(member.id) ?? [],
+      }))
     return { membersById: byId, otherMembers: others }
-  }, [store.membersByRoom, store.identity.id])
+  }, [store.rooms, store.membersByRoom, store.identity.id])
+
+  const filteredOtherMembers = useMemo(() => {
+    const q = dmPickerQuery.trim().toLowerCase()
+    if (!q) return otherMembers
+    return otherMembers.filter(
+      ({ member, roomNames }) =>
+        member.displayName.toLowerCase().includes(q) ||
+        (member.nameTag ?? '').toLowerCase().includes(q) ||
+        roomNames.some((roomName) => roomName.toLowerCase().includes(q)),
+    )
+  }, [otherMembers, dmPickerQuery])
 
   const sortedDmThreads = useMemo(
     () => [...store.dmThreads].sort((a, b) => b.lastActivityAt - a.lastActivityAt),
@@ -621,6 +726,59 @@ export function RoomsRail() {
     () => activeDmThreads.reduce((total, thread) => total + thread.unreadCount, 0),
     [activeDmThreads],
   )
+
+  function handleRoomKeyDown(
+    event: ReactKeyboardEvent<HTMLAnchorElement>,
+    index: number,
+  ) {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+    event.preventDefault()
+    const last = filteredRooms.length - 1
+    if (last < 0) return
+    const next =
+      event.key === 'ArrowDown'
+        ? Math.min(index + 1, last)
+        : event.key === 'ArrowUp'
+          ? Math.max(index - 1, 0)
+          : event.key === 'Home'
+            ? 0
+            : last
+    const room = filteredRooms[next]
+    if (!room) return
+    roomVirtualizer.scrollToIndex(next)
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        roomListRef.current
+          ?.querySelector<HTMLElement>(`[data-testid="room-item-${room.id}"]`)
+          ?.focus()
+      })
+    })
+  }
+
+  function handleDmKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+    const links = [
+      ...event.currentTarget.querySelectorAll<HTMLElement>(
+        '[data-testid^="dm-item-"]',
+      ),
+    ]
+    const target = (event.target as HTMLElement).closest<HTMLElement>(
+      '[data-testid^="dm-item-"]',
+    )
+    const index = target ? links.indexOf(target) : -1
+    if (index < 0) return
+    event.preventDefault()
+    const last = links.length - 1
+    const next =
+      event.key === 'ArrowDown'
+        ? Math.min(index + 1, last)
+        : event.key === 'ArrowUp'
+          ? Math.max(index - 1, 0)
+          : event.key === 'Home'
+            ? 0
+            : last
+    links[next]?.focus()
+  }
 
   const connection = CONNECTION_META[store.connectionStatus]
 
@@ -662,14 +820,22 @@ export function RoomsRail() {
     >
       <header className="flex h-18 shrink-0 flex-col justify-center gap-1 border-b border-border px-3 py-2">
         <div className="flex items-center gap-2">
-          <img
-            src={`${import.meta.env.BASE_URL}river_logo.svg`}
-            alt=""
-            className="h-7 w-7 shrink-0"
-          />
-          <span className="min-w-0 truncate text-lg font-black tracking-tight text-text">
-            Better River
-          </span>
+          <Link
+            to="/"
+            onClick={() => store.setMobileView('chat')}
+            aria-label="Better River home"
+            title="Better River home"
+            className="flex min-w-0 items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <img
+              src={`${import.meta.env.BASE_URL}river_logo.svg`}
+              alt=""
+              className="h-7 w-7 shrink-0"
+            />
+            <span className="min-w-0 truncate text-lg font-black tracking-tight text-text">
+              Better River
+            </span>
+          </Link>
           {store.connectionStatus === 'connected' && (
             <span
               role="status"
@@ -690,6 +856,9 @@ export function RoomsRail() {
             </span>
           )}
           <div className="ml-auto flex shrink-0 items-center gap-1">
+            <span className="sr-only" aria-live="polite">
+              Theme: {themeMeta.label}
+            </span>
             <Button
               type="button"
               variant="ghost"
@@ -717,7 +886,7 @@ export function RoomsRail() {
                   title="Mentions"
                   data-testid="mentions-inbox-button"
                 >
-                  <BellIcon className="size-4" aria-hidden="true" />
+                  <AtIcon className="size-4" aria-hidden="true" />
                   {unreadMentions.length > 0 && (
                     <span
                       className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[11px] font-bold leading-none text-white"
@@ -823,135 +992,10 @@ export function RoomsRail() {
         )}
       </header>
 
-      <div className="flex shrink-0 items-center gap-2 px-3 pb-2 pt-3">
-        <div className="relative min-w-0 flex-1">
-          <MagnifyingGlassIcon
-            className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-text-muted"
-            aria-hidden="true"
-          />
-          <Input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (
-                railTab === 'rooms' &&
-                event.key === 'Enter' &&
-                roomKeyQuery
-              ) {
-                event.preventDefault()
-                void openRoomByKey(roomKeyQuery)
-              }
-            }}
-            placeholder={railTab === 'rooms' ? 'Search rooms' : 'Search DMs'}
-            aria-label={
-              railTab === 'rooms'
-                ? 'Search rooms or enter a room ID'
-                : 'Search direct messages'
-            }
-            className="h-11 bg-panel pl-7 pr-11 text-xs md:h-8 md:pr-7 md:text-xs"
-            data-testid="room-search-input"
-          />
-          {query.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              className="absolute right-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-text-muted hover:bg-surface hover:text-text md:size-6"
-              aria-label={
-                railTab === 'rooms'
-                  ? 'Clear room search'
-                  : 'Clear direct message search'
-              }
-            >
-              <XIcon className="size-3" aria-hidden="true" />
-            </button>
-          )}
-        </div>
-        {railTab === 'rooms' ? (
-          <>
-            <Button
-              type="button"
-              size="icon"
-              className="size-11 md:size-8"
-              onClick={() => store.updateUi({ createRoomOpen: true })}
-              aria-label="New room"
-              title="New room"
-              data-testid="create-room-button"
-            >
-              <PlusIcon className="size-4" aria-hidden="true" />
-            </Button>
-            <Button
-              asChild
-              variant="outline"
-              size="icon"
-              className="size-11 md:size-8"
-            >
-              <Link
-                to="/discover"
-                onClick={() => store.setMobileView('chat')}
-                aria-label="Discover rooms"
-                title="Discover rooms"
-                data-testid="discover-rooms-button"
-              >
-                <CompassIcon className="size-4" aria-hidden="true" />
-              </Link>
-            </Button>
-          </>
-        ) : (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="size-11 md:size-8"
-                aria-label="New message"
-                title="New message"
-                data-testid="new-dm-button"
-              >
-                <PlusIcon className="size-4" aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="max-h-72 w-52 overflow-y-auto">
-              <DropdownMenuLabel>Start a direct message</DropdownMenuLabel>
-              {otherMembers.length === 0 ? (
-                <p className="px-1.5 py-2 text-xs text-text-muted">
-                  No members to message yet.
-                </p>
-              ) : (
-                otherMembers.map((member) => (
-                  <DropdownMenuItem key={member.id} asChild>
-                    <Link
-                      to="/dm/$memberId"
-                      params={{ memberId: member.id }}
-                      onClick={() => {
-                        store.selectDm(member.id)
-                        store.setMobileView('chat')
-                      }}
-                      data-testid={`new-dm-item-${member.id}`}
-                    >
-                      <AvatarDisc
-                        name={member.displayName}
-                        hue={member.avatarHue}
-                        size="sm"
-                      />
-                      <span className="min-w-0 flex-1 truncate">
-                        {member.displayName}
-                      </span>
-                    </Link>
-                  </DropdownMenuItem>
-                ))
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-      </div>
-
       <Tabs
         value={railTab}
         onValueChange={(value) => {
           setRailTab(value as 'rooms' | 'dms')
-          setQuery('')
         }}
         className="flex min-h-0 flex-1 flex-col gap-0"
       >
@@ -964,11 +1008,11 @@ export function RoomsRail() {
             Rooms
             {unreadRooms > 0 ? (
               <span
-                className="inline-flex min-w-4 items-center justify-center rounded-full bg-link px-1 text-[11px] font-bold leading-tight text-bg"
+                role="img"
+                className="size-2 shrink-0 rounded-full bg-link"
                 aria-label={`${unreadRooms} unread`}
-              >
-                {unreadRooms > 99 ? '99+' : unreadRooms}
-              </span>
+                title={`${unreadRooms} unread`}
+              />
             ) : null}
           </TabsTrigger>
           <TabsTrigger
@@ -979,14 +1023,204 @@ export function RoomsRail() {
             DMs
             {unreadDms > 0 ? (
               <span
-                className="inline-flex min-w-4 items-center justify-center rounded-full bg-link px-1 text-[11px] font-bold leading-tight text-bg"
+                role="img"
+                className="size-2 shrink-0 rounded-full bg-link"
                 aria-label={`${unreadDms} unread`}
-              >
-                {unreadDms > 99 ? '99+' : unreadDms}
-              </span>
+                title={`${unreadDms} unread`}
+              />
             ) : null}
           </TabsTrigger>
         </TabsList>
+
+        <div className="flex shrink-0 items-center gap-2 px-3 pb-2">
+          <div className="relative min-w-0 flex-1">
+            <MagnifyingGlassIcon
+              className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-text-muted"
+              aria-hidden="true"
+            />
+            <Input
+              ref={searchInputRef}
+              type="search"
+              value={query}
+              onChange={(event) => {
+                setOpenError(null)
+                setQuery(event.target.value)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && query) {
+                  event.preventDefault()
+                  setQuery('')
+                  return
+                }
+                if (
+                  railTab === 'rooms' &&
+                  event.key === 'Enter' &&
+                  roomKeyQuery
+                ) {
+                  event.preventDefault()
+                  void openRoomByKey(roomKeyQuery)
+                }
+              }}
+              placeholder={railTab === 'rooms' ? 'Search rooms' : 'Search DMs'}
+              aria-label={
+                railTab === 'rooms'
+                  ? 'Search rooms or enter a room ID'
+                  : 'Search direct messages'
+              }
+              aria-keyshortcuts="/ Control+K Meta+K"
+              title={
+                railTab === 'rooms'
+                  ? 'Search rooms (press /)'
+                  : 'Search DMs (press /)'
+              }
+              className="h-11 bg-panel pl-7 pr-11 text-xs md:h-8 md:pr-7 md:text-xs"
+              data-testid="room-search-input"
+            />
+            {query.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="absolute right-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-text-muted hover:bg-surface hover:text-text md:size-6"
+                aria-label={
+                  railTab === 'rooms'
+                    ? 'Clear room search'
+                    : 'Clear direct message search'
+                }
+              >
+                <XIcon className="size-3" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          {railTab === 'rooms' ? (
+            <>
+              <Button
+                type="button"
+                size="icon"
+                className="size-11 md:size-8"
+                onClick={() => store.updateUi({ createRoomOpen: true })}
+                aria-label="New room"
+                title="New room"
+                data-testid="create-room-button"
+              >
+                <PlusIcon className="size-4" aria-hidden="true" />
+              </Button>
+              <Button
+                asChild
+                variant="outline"
+                size="icon"
+                className="size-11 md:size-8"
+              >
+                <Link
+                  to="/discover"
+                  onClick={() => store.setMobileView('chat')}
+                  aria-label="Discover rooms"
+                  title="Discover rooms"
+                  data-testid="discover-rooms-button"
+                >
+                  <CompassIcon className="size-4" aria-hidden="true" />
+                </Link>
+              </Button>
+            </>
+          ) : (
+            <Popover
+              open={dmPickerOpen}
+              onOpenChange={(open) => {
+                setDmPickerOpen(open)
+                if (!open) setDmPickerQuery('')
+              }}
+            >
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="size-11 md:size-8"
+                  aria-label="New message"
+                  title="New message"
+                  data-testid="new-dm-button"
+                >
+                  <PlusIcon className="size-4" aria-hidden="true" />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent
+                align="end"
+                sideOffset={6}
+                className="w-64 max-w-[calc(100vw-1rem)] p-0"
+              >
+                <div className="border-b border-border p-2">
+                  <div className="relative">
+                    <MagnifyingGlassIcon
+                      className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-text-muted"
+                      aria-hidden="true"
+                    />
+                    <Input
+                      type="search"
+                      autoFocus
+                      value={dmPickerQuery}
+                      onChange={(event) => setDmPickerQuery(event.target.value)}
+                      placeholder="Find a member"
+                      aria-label="Find a member to message"
+                      className="h-9 bg-panel pl-7 pr-2 text-xs md:text-xs"
+                      data-testid="new-dm-search-input"
+                    />
+                  </div>
+                </div>
+                <div className="max-h-72 overflow-y-auto p-1">
+                  {otherMembers.length === 0 ? (
+                    <p className="px-1.5 py-2 text-xs text-text-muted">
+                      No members to message yet.
+                    </p>
+                  ) : filteredOtherMembers.length === 0 ? (
+                    <p className="px-1.5 py-2 text-xs text-text-muted">
+                      No members match your search
+                    </p>
+                  ) : (
+                    filteredOtherMembers.map(({ member, roomNames }) => (
+                      <Link
+                        key={member.id}
+                        to="/dm/$memberId"
+                        params={{ memberId: member.id }}
+                        onClick={() => {
+                          setDmPickerOpen(false)
+                          setDmPickerQuery('')
+                          store.selectDm(member.id)
+                          store.setMobileView('chat')
+                        }}
+                        data-testid={`new-dm-item-${member.id}`}
+                        className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-text outline-none transition-colors hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <AvatarDisc
+                          name={member.displayName}
+                          hue={member.avatarHue}
+                          size="sm"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate">
+                            {member.displayName}
+                            {member.nameTag ? (
+                              <span className="ml-1 font-mono text-[11px] font-normal text-text-muted">
+                                {NAME_TAG_SEPARATOR}
+                                {member.nameTag}
+                              </span>
+                            ) : null}
+                          </span>
+                          {roomNames.length > 0 ? (
+                            <span className="block truncate text-[11px] text-text-muted">
+                              {roomNames.slice(0, 2).join(', ')}
+                              {roomNames.length > 2
+                                ? ` +${roomNames.length - 2}`
+                                : ''}
+                            </span>
+                          ) : null}
+                        </span>
+                      </Link>
+                    ))
+                  )}
+                </div>
+              </PopoverContent>
+            </Popover>
+          )}
+        </div>
 
       <TabsContent
         value="rooms"
@@ -995,27 +1229,40 @@ export function RoomsRail() {
       >
         <div data-testid="room-list" className="flex min-h-0 flex-1 flex-col">
           {roomKeyQuery && !roomKeyJoined ? (
-            <button
-              type="button"
-              disabled={openingRoom}
-              onClick={() => void openRoomByKey(roomKeyQuery)}
-              className="mx-1 mb-0.5 flex shrink-0 items-center gap-2 rounded-lg border border-border bg-panel px-3 py-2 text-left text-xs text-text transition-colors hover:bg-surface-hover disabled:opacity-60"
-              data-testid="room-search-open-room"
+            <div
+              className="mx-1 mb-0.5 shrink-0 rounded-lg border border-border bg-panel px-3 py-2 text-xs text-text"
+              data-testid="room-search-open-room-card"
             >
-              <AvatarDisc
-                name={roomKeyQuery.slice(0, 2)}
-                hue={hueForName(roomKeyQuery)}
-                size="sm"
-              />
-              <span className="min-w-0 flex-1">
-                <span className="block font-semibold">
-                  {openingRoom ? 'Opening room…' : 'Open room'}
+              <button
+                type="button"
+                disabled={openingRoom}
+                onClick={() => void openRoomByKey(roomKeyQuery)}
+                className="flex w-full items-center gap-2 rounded-md text-left transition-colors hover:text-link focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                data-testid="room-search-open-room"
+              >
+                <AvatarDisc
+                  name={roomKeyQuery.slice(0, 2)}
+                  hue={hueForName(roomKeyQuery)}
+                  size="sm"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold">
+                    {openingRoom ? 'Resolving room…' : 'Preview room'}
+                  </span>
+                  <span className="block truncate font-mono text-[11px] text-text-muted">
+                    {roomKeyQuery}
+                  </span>
                 </span>
-                <span className="block truncate font-mono text-[11px] text-text-muted">
-                  {roomKeyQuery}
-                </span>
-              </span>
-            </button>
+              </button>
+              <p className="mt-1 text-[11px] text-text-muted">
+                Opens a read-only preview with a Join button.
+              </p>
+              {openError ? (
+                <p role="alert" className="mt-1 text-[11px] text-danger-text">
+                  {openError} Tap to try again.
+                </p>
+              ) : null}
+            </div>
           ) : null}
           {store.rooms.length === 0 && !roomKeyQuery ? (
             <div className="mx-1 rounded-lg border border-dashed border-border px-3 py-5 text-center">
@@ -1049,6 +1296,17 @@ export function RoomsRail() {
               <p className="mt-1 text-xs text-text-muted">
                 Or paste a room link or ID to open it.
               </p>
+              <button
+                type="button"
+                onClick={() => {
+                  const q = roomQuery
+                  setRailTab('dms')
+                  setDmQuery(q)
+                }}
+                className="mt-1 block w-full text-xs font-medium text-link hover:text-link-hover"
+              >
+                Search DMs instead
+              </button>
               <button
                 type="button"
                 onClick={() => setQuery('')}
@@ -1097,6 +1355,11 @@ export function RoomsRail() {
                           roomIndex={roomIndex}
                           active={active}
                           dragDisabled={query.trim().length > 0}
+                          tabbable={active || virtualRow.index === 0}
+                          onOpened={() => setRoomQuery('')}
+                          onRowKeyDown={(event) =>
+                            handleRoomKeyDown(event, virtualRow.index)
+                          }
                         />
                       </div>
                     )
@@ -1107,7 +1370,7 @@ export function RoomsRail() {
           ) : null}
         </div>
 
-        <OlderRooms />
+        <OlderRooms offerButton={false} />
       </TabsContent>
 
       <TabsContent
@@ -1115,7 +1378,11 @@ export function RoomsRail() {
         data-testid="rail-panel-dms"
         className="min-h-0 flex-1 overflow-y-auto px-2 pb-3"
       >
-        <div className="flex flex-col gap-0.5" data-testid="dm-list">
+        <div
+          className="flex flex-col gap-0.5"
+          data-testid="dm-list"
+          onKeyDown={handleDmKeyDown}
+        >
           {activeDmThreads.length === 0 ? (
             <p className="px-2 py-6 text-center text-xs text-text-muted">
               No direct messages yet. Use New message to start an encrypted
@@ -1128,6 +1395,17 @@ export function RoomsRail() {
               </p>
               <button
                 type="button"
+                onClick={() => {
+                  const q = dmQuery
+                  setRailTab('rooms')
+                  setRoomQuery(q)
+                }}
+                className="mt-1 block w-full text-xs font-medium text-link hover:text-link-hover"
+              >
+                Search rooms instead
+              </button>
+              <button
+                type="button"
                 onClick={() => setQuery('')}
                 className="mt-2 text-xs font-medium text-link hover:text-link-hover"
               >
@@ -1135,15 +1413,18 @@ export function RoomsRail() {
               </button>
             </div>
           ) : (
-            filteredDmThreads.map((thread) => {
+            filteredDmThreads.map((thread, index) => {
               const member = membersById.get(thread.memberId)
+              const active = pathname === `/dm/${thread.memberId}`
               return (
                 <DmRow
                   key={`${thread.roomId}:${thread.memberId}`}
                   thread={thread}
                   name={member?.displayName ?? thread.memberId}
                   hue={member?.avatarHue ?? hueForName(thread.memberId)}
-                  active={pathname === `/dm/${thread.memberId}`}
+                  active={active}
+                  tabbable={active || index === 0}
+                  onOpened={() => setDmQuery('')}
                 />
               )
             })
@@ -1205,8 +1486,8 @@ export function RoomsRail() {
           to="/identities"
           onClick={() => store.setMobileView('chat')}
           aria-current={pathname === '/identities' ? 'page' : undefined}
-          aria-label="Identities"
-          title="Identities"
+          aria-label="Your identities"
+          title="Your identities (one per room)"
           className={cn(
             'flex h-11 flex-1 items-center justify-center rounded-lg outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring md:h-10',
             pathname === '/identities'

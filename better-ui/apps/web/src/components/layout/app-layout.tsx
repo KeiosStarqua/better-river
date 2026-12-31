@@ -21,6 +21,12 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const { mobileView, membersPanelOpen, setMobileView, activeRoomId, activeDmMemberId } =
     store
   const [updateAvailable, setUpdateAvailable] = useState(false)
+  const unreadTotal =
+    store.rooms.reduce((total, room) => total + room.unreadCount, 0) +
+    store.dmThreads
+      .filter((thread) => !thread.archived)
+      .reduce((total, thread) => total + thread.unreadCount, 0)
+  const unreadMentions = store.mentions.filter((mention) => !mention.read).length
 
   useEffect(
     () => startVersionWatch(() => setUpdateAvailable(true)),
@@ -184,7 +190,38 @@ export function AppLayout({ children }: { children: ReactNode }) {
                   : 'text-text-muted hover:bg-row-hover hover:text-text',
               )}
             >
-              <Icon className="size-5" aria-hidden="true" />
+              <span className="relative inline-flex">
+                <Icon className="size-5" aria-hidden="true" />
+                {id === 'rooms' && (unreadTotal > 0 || unreadMentions > 0) && (
+                  <span
+                    data-testid="mobile-nav-rooms-unread"
+                    className={cn(
+                      'absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[11px] font-bold leading-none',
+                      unreadMentions > 0
+                        ? 'bg-danger text-white'
+                        : 'bg-link text-bg',
+                    )}
+                    aria-label={
+                      unreadMentions > 0
+                        ? `${unreadMentions} unread mentions, ${unreadTotal} unread`
+                        : `${unreadTotal} unread`
+                    }
+                    title={
+                      unreadMentions > 0
+                        ? `${unreadMentions} unread mentions, ${unreadTotal} unread`
+                        : `${unreadTotal} unread`
+                    }
+                  >
+                    {(unreadTotal > 0
+                      ? unreadTotal
+                      : unreadMentions) > 99
+                      ? '99+'
+                      : unreadTotal > 0
+                        ? unreadTotal
+                        : unreadMentions}
+                  </span>
+                )}
+              </span>
               <span className="truncate">{label}</span>
             </button>
           )
