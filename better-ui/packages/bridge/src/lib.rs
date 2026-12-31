@@ -4003,7 +4003,8 @@ async fn update_room_order_inner(room_ids: Vec<String>) -> Result<(), String> {
     STATE.with(|s| {
         s.borrow_mut().room_order = order.iter().map(|vk| vk.to_bytes()).collect();
     });
-    notify_change();
+    // The UI already applied the optimistic order; a full snapshot notify here
+    // would rebuild every room just to echo the same order and stall the drop.
     Ok(())
 }
 
