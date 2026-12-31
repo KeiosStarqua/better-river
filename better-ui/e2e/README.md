@@ -20,6 +20,10 @@ pnpm typecheck:e2e                             # tsc --noEmit over e2e/
 
 Failure artifacts (screenshot, trace, error context) land in `e2e/.results/`; open a trace with `pnpm exec playwright show-trace <trace.zip>`.
 
+## CI
+
+`.github/workflows/better-ui-e2e.yml` runs the suite on pull requests touching `better-ui/`, `ui/public/contracts/`, or the workflow, and on pushes to `main` (`workflow_dispatch` also available). It downloads the pinned Freenet release (`FREENET_VERSION`, currently `1.0.2`: `freenet` + `fdev`), starts `freenet network` on a fresh data dir (needs network access so `/discover` reads the real Atlas index), builds the bridge WASM, installs Playwright Chromium, waits for the node to serve the production contract URL, then runs `pnpm test:e2e`. Unit tests (`node --test apps/web/test/*.test.mjs`) and `pnpm typecheck:e2e` run before the suite; failure artifacts (`.report`, `.results`, node log) upload as `better-ui-e2e-results`.
+
 ## How isolation works
 
 `global-setup.ts` provisions three fresh static website contracts on the local node per run (using `fdev website init/publish` with throwaway keys):

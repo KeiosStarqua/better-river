@@ -1,0 +1,158 @@
+name: Better UI E2E
+
+# Playwright end-to-end suite for the Better River UI rewrite (better-ui/).
+# Needs a local Freenet node and `fdev` to mint isolated throwaway website
+# origins per run, plus the network-mode node so /discover can read the real
+# Atlas index and link previews can fetch contracts.
+on:
+  pull_request:
+    paths:
+      - 'better-ui/**'
+      - 'ui/public/contracts/**'
+      - '.github/workflows/better-ui-e2e.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'better-ui/**'
+      - 'ui/public/contracts/**'
+      - '.github/workflows/better-ui-e2e.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: better-ui-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FREENET_VERSION: '1.0.2'
+
+jobs:
+  e2e:
+    name: Playwright E2E (Freenet ${{ env.FREENET_VERSION }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: better-ui
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.30.1
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: better-ui/pnpm-lock.yaml
+
+      - name: Install Rust toolchain (wasm32)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: better-ui
+
+      - name: Install wasm-bindgen-cli
+        uses: taiki-e/install-action@cargo-binstall
+
+      - name: Install wasm-bindgen-cli matching Cargo.lock
+        working-directory: .
+        run: cargo binstall -y wasm-bindgen-cli@0.2.130
+
+      - name: Download Freenet node and fdev
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/freenet"
+          cd "$RUNNER_TEMP/freenet"
+          gh release download "v$FREENET_VERSION" --repo freenet/freenet-core \
+            --pattern 'freenet-x86_64-unknown-linux-musl.tar.gz' \
+            --pattern 'fdev-x86_64-unknown-linux-musl.tar.gz' \
+            --pattern 'SHA256SUMS.txt'
+          grep ' freenet-x86_64-unknown-linux-musl.tar.gz$' SHA256SUMS.txt | sha256sum -c -
+          grep ' fdev-x86_64-unknown-linux-musl.tar.gz$' SHA256SUMS.txt | sha256sum -c -
+          tar xzf freenet-x86_64-unknown-linux-musl.tar.gz
+          tar xzf fdev-x86_64-unknown-linux-musl.tar.gz
+          chmod +x freenet fdev
+          ./freenet --version
+          ./fdev --version
+          echo "$RUNNER_TEMP/freenet" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build browser bridge WASM
+        run: pnpm build:bridge
+
+      - name: Install Chromium for Playwright
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Unit tests and E2E typecheck
+        run: |
+          node --test apps/web/test/*.test.mjs
+          pnpm typecheck:e2e
+
+      - name: Start local Freenet node
+        working-directory: .
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/freenet-node"
+          mkdir -p "$dir/config" "$dir/data" "$dir/logs"
+          FREENET_TELEMETRY_ENABLED=false "$RUNNER_TEMP/freenet/freenet" network \
+            --config-dir "$dir/config" \
+            --data-dir "$dir/data" \
+            --log-dir "$dir/logs" \
+            --disable-auto-update \
+            > "$RUNNER_TEMP/freenet-node.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/freenet-node.pid"
+          # The suite's global setup checks this production-contract URL on the
+          # node, and /discover needs the real Atlas index; wait for the node to
+          # serve it after joining the network.
+          for i in $(seq 1 90); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 \
+              'http://127.0.0.1:7509/v1/contract/web/HY5wV8vCmrUbdsDSyyfoUA3P3eiGLi1Wwo2hVVETzQUF/?__sandbox=1' || true)
+            if [ "$code" = "200" ]; then
+              echo "Freenet node ready (HTTP $code)"
+              exit 0
+            fi
+            echo "waiting for node (HTTP $code)..."
+            sleep 2
+          done
+          echo "::error::Freenet node did not become ready"
+          tail -n 100 "$RUNNER_TEMP/freenet-node.log"
+          exit 1
+
+      - name: Run E2E suite
+        run: pnpm test:e2e
+
+      - name: Upload E2E artifacts
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: better-ui-e2e-results
+          path: |
+            better-ui/e2e/.report
+            better-ui/e2e/.results
+            ${{ runner.temp }}/freenet-node.log
+            ${{ runner.temp }}/freenet-node/logs
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Stop Freenet node
+        if: always()
+        working-directory: .
+        run: |
+          if [ -f "$RUNNER_TEMP/freenet-node.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/freenet-node.pid")" 2>/dev/null || true
+          fi
