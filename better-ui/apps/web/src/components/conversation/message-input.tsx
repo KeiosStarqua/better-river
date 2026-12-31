@@ -20,7 +20,12 @@ import { MemberIdTag } from '#/components/members/member-id-tag'
 import { avatarStyle, initials } from '#/lib/format'
 import { draftKey, useAppStore } from '#/lib/store'
 import { useDraft } from '#/lib/drafts'
-import { roomMediaErrorMessage, uploadPrivateRoomImage } from '#/lib/room-media'
+import {
+  isRoomMediaCancelled,
+  roomMediaErrorMessage,
+  uploadPrivateRoomImage,
+  type ImageUploadStage,
+} from '#/lib/room-media'
 import { encodeRoomImageMarker } from '#/lib/room-media-token'
 import type { Member } from '#/lib/types'
 import { EmojiPicker } from './emoji-picker'
@@ -67,7 +72,14 @@ export function MessageInput({
   const sendingRef = useRef(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
-  const [uploading, setUploading] = useState(false)
+  const uploadAbortRef = useRef<AbortController | null>(null)
+  const [upload, setUpload] = useState<{
+    stage: ImageUploadStage | 'sending'
+    percent: number | null
+  } | null>(null)
+  const uploading = upload !== null
+
+  useEffect(() => () => uploadAbortRef.current?.abort(), [])
 
   useEffect(() => {
     setMention(null)
@@ -205,24 +217,47 @@ export function MessageInput({
 
   const uploadImage = async (file: File) => {
     if (uploading) return
-    setUploading(true)
+    const controller = new AbortController()
+    uploadAbortRef.current = controller
+    setUpload({ stage: 'preparing', percent: null })
     try {
-      const reference = await uploadPrivateRoomImage(file, {
-        conversationId: roomId,
-        authorId: identity.id,
-        epoch: 0,
-      })
+      const reference = await uploadPrivateRoomImage(
+        file,
+        { conversationId: roomId, authorId: identity.id, epoch: 0 },
+        {
+          signal: controller.signal,
+          onStage: (stage) =>
+            setUpload((prev) => (prev ? { stage, percent: stage === 'publishing' ? 0 : null } : prev)),
+          onProgress: (fraction) =>
+            setUpload((prev) =>
+              prev ? { stage: 'publishing', percent: Math.round(fraction * 100) } : prev,
+            ),
+        },
+      )
+      setUpload({ stage: 'sending', percent: null })
       const marker = encodeRoomImageMarker(reference)
       const id = await sendMessage(roomId, marker, replyTo?.id)
       if (!id) return
       onCancelReply?.()
       requestAnimationFrame(() => textareaRef.current?.focus())
     } catch (err) {
-      toast.error(`Could not upload image: ${roomMediaErrorMessage(err)}`)
+      if (!isRoomMediaCancelled(err)) {
+        toast.error(`Could not upload image: ${roomMediaErrorMessage(err)}`)
+      }
     } finally {
-      setUploading(false)
+      if (uploadAbortRef.current === controller) uploadAbortRef.current = null
+      setUpload(null)
     }
   }
+
+  const uploadLabel =
+    upload?.stage === 'preparing'
+      ? 'Preparing image…'
+      : upload?.stage === 'publishing'
+        ? `Publishing image…${upload.percent !== null ? ` ${upload.percent}%` : ''}`
+        : upload?.stage === 'sending'
+          ? 'Sending to room…'
+          : ''
 
   const canSend = body.trim().length > 0
 
@@ -411,14 +446,47 @@ export function MessageInput({
           </button>
         </div>
 
-        {uploading ? (
-          <p
+        {upload ? (
+          <div
             role="status"
+            aria-live="polite"
             data-testid="composer-image-uploading"
-            className="mt-1.5 px-1 text-[12px] text-text-muted"
+            className="mt-2 flex items-center gap-2.5 px-1"
           >
-            Encrypting and publishing private image…
-          </p>
+            <SpinnerGapIcon
+              className="size-3.5 shrink-0 animate-spin text-text-muted"
+              aria-hidden="true"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline justify-between gap-2 text-[12px]">
+                <span className="truncate text-text-secondary">{uploadLabel}</span>
+              </div>
+              <div
+                role="progressbar"
+                aria-label="Image upload progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={upload.percent ?? undefined}
+                className="mt-1 h-1 overflow-hidden rounded-full bg-surface"
+              >
+                <div
+                  className={cn(
+                    'h-full rounded-full bg-primary transition-[width] duration-300 ease-out',
+                    upload.percent === null && 'w-1/3 animate-pulse',
+                  )}
+                  style={upload.percent !== null ? { width: `${upload.percent}%` } : undefined}
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="composer-image-cancel"
+              onClick={() => uploadAbortRef.current?.abort()}
+              className="shrink-0 rounded-md px-2 py-1 text-[12px] font-medium text-text-muted transition-colors hover:bg-surface-hover hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              Cancel
+            </button>
+          </div>
         ) : (
           <p className="mt-1.5 hidden px-1 text-[12px] text-text-muted sm:block">
             Enter to send · Shift+Enter for newline

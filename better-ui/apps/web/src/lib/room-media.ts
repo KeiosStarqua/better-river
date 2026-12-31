@@ -102,17 +102,42 @@ function getReadClient() {
   return readClient
 }
 
+export type ImageUploadStage = 'preparing' | 'publishing'
+
+export interface UploadPrivateRoomImageOptions {
+  signal?: AbortSignal
+  onStage?: (stage: ImageUploadStage) => void
+  /** Fraction of object bytes accepted by the node, 0..1. */
+  onProgress?: (fraction: number) => void
+}
+
 export async function uploadPrivateRoomImage(
   file: File,
   context: RoomMediaContext,
+  { signal, onStage, onProgress }: UploadPrivateRoomImageOptions = {},
 ): Promise<Record<string, unknown>> {
+  onStage?.('preparing')
   const image = await prepareBrowserImage(file)
+  if (signal?.aborted) throw new MediaError('CANCELLED', 'Upload cancelled')
   const fm = getUploadClient()
   const job = await fm.prepare(image, { mode: 'private', ...context })
-  const reference = await fm.upload(job.jobId)
+  if (signal?.aborted) throw new MediaError('CANCELLED', 'Upload cancelled')
+  onStage?.('publishing')
+  const reference = await fm.upload(job.jobId, {
+    signal,
+    onProgress: (event: { phase?: string; doneBytes?: number; totalBytes?: number }) => {
+      if (!onProgress || event?.phase !== 'SHARDS_PUT' || !event.totalBytes) return
+      onProgress(Math.min(1, (event.doneBytes ?? 0) / event.totalBytes))
+    },
+  })
   const desc = decodeReference(reference)
   if (desc.mode !== 'private') throw new Error('Room image upload did not use private mode')
   return reference as Record<string, unknown>
+}
+
+export function isRoomMediaCancelled(error: unknown): boolean {
+  const code = error instanceof MediaError ? (error as { code?: string }).code : ''
+  return code === 'CANCELLED' || (error instanceof Error && error.name === 'AbortError')
 }
 
 export async function loadRoomImage(
@@ -143,6 +168,7 @@ export function roomMediaErrorMessage(error: unknown): string {
     INSUFFICIENT_SHARDS: 'Not enough copies are reachable to recover this image.',
     KEY_UNAVAILABLE: 'The key for this image is unavailable.',
     CORRUPT: 'The image failed integrity verification.',
+    CANCELLED: 'Upload cancelled.',
     OFFLINE: 'Cannot reach the local Freenet node.',
     TIMEOUT: 'The Freenet node timed out.',
     UNAUTHENTICATED: 'This image does not belong to this room message.',
