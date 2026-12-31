@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useVirtualizer } from '@tanstack/react-virtual'
@@ -513,6 +513,11 @@ export function RoomsRail() {
     pathname.startsWith('/dm/') ? 'dms' : 'rooms',
   )
   const roomListRef = useRef<HTMLDivElement>(null)
+  const [roomListEl, setRoomListEl] = useState<HTMLDivElement | null>(null)
+  const setRoomListRef = useCallback((node: HTMLDivElement | null) => {
+    roomListRef.current = node
+    setRoomListEl(node)
+  }, [])
   const searchInputRef = useRef<HTMLInputElement>(null)
   const query = railTab === 'rooms' ? roomQuery : dmQuery
   const setQuery = (next: string) => {
@@ -606,7 +611,7 @@ export function RoomsRail() {
 
   const roomVirtualizer = useVirtualizer({
     count: filteredRooms.length,
-    getScrollElement: () => roomListRef.current,
+    getScrollElement: () => roomListEl,
     estimateSize: () => 64,
     // Mount every row during drag so dnd-kit keeps all sortable targets registered.
     overscan: draggingRoom ? filteredRooms.length : 6,
@@ -1316,7 +1321,7 @@ export function RoomsRail() {
               </button>
             </div>
           ) : filteredRooms.length > 0 ? (
-            <div ref={roomListRef} className="min-h-0 flex-1 overflow-y-auto">
+            <div ref={setRoomListRef} className="min-h-0 flex-1 overflow-y-auto">
               <div
                 className="relative w-full"
                 style={{ height: roomVirtualizer.getTotalSize() }}

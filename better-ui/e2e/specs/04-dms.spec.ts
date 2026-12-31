@@ -292,4 +292,27 @@ test.describe('direct messages', () => {
       await visitor.close()
     }
   })
+
+  test('switching to the DMs tab and back keeps the virtualized Rooms list rendered', async ({
+    openApp,
+  }) => {
+    const session = await openApp({ viewport: { width: 1280, height: 400 } })
+    try {
+      const page = session.page
+      for (let i = 0; i < 4; i++) {
+        await createInviteOnlyRoom(page, uniqueName(`Rail Tab ${i}`))
+      }
+      await page.locator('[data-testid="rail-tab-rooms"]').click()
+      await expect(page.locator('[data-testid^="room-item-"]').first()).toBeVisible()
+      await page.locator('[data-testid="rail-tab-dms"]').click()
+      await expect(page.locator('[data-testid="rail-panel-dms"]')).toBeVisible()
+      await page.waitForTimeout(500)
+      await page.locator('[data-testid="rail-tab-rooms"]').click()
+      await expect(page.locator('[data-testid="rail-panel-rooms"]')).toBeVisible()
+      await expect(page.locator('[data-testid^="room-item-"]').first()).toBeVisible()
+      expect(appErrors(session.errors)).toEqual([])
+    } finally {
+      await session.close()
+    }
+  })
 })
