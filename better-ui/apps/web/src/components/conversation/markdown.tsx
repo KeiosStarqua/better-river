@@ -7,6 +7,8 @@ import {
   resolveAnchor,
   trimBareFreenetToken,
 } from '#/lib/freenet-links'
+import { parseRoomImageSource } from '#/lib/room-media-token'
+import { RoomImage } from './room-image'
 
 function linkProps(href: string) {
   return href.startsWith('#')
@@ -26,6 +28,7 @@ export interface MarkdownProps {
   text: string
   members?: MentionTarget[]
   onMentionClick?: (memberId: string) => void
+  mediaContext?: { roomId: string; authorId: string }
   className?: string
 }
 
@@ -34,6 +37,7 @@ interface InlineContext {
   memberRegex: RegExp | null
   genericMentionRegex: RegExp
   onMentionClick?: (memberId: string) => void
+  mediaContext?: { roomId: string; authorId: string }
   behindGateway: boolean
 }
 
@@ -176,11 +180,25 @@ function renderInline(
         </strong>,
       )
     } else if (match[3] !== undefined && match[4] !== undefined) {
-      // Images are shown as their alt text and address, never rendered.
       const alt = match[3]
       const src = match[4].trim().split(/\s+/)[0] ?? ''
-      const label = alt && src ? `${alt} (${src})` : alt || src
-      if (label) out.push(label)
+      const roomImage = ctx.mediaContext ? parseRoomImageSource(src) : null
+      if (roomImage && ctx.mediaContext) {
+        out.push(
+          <RoomImage
+            key={key}
+            token={roomImage.token}
+            reference={roomImage.reference}
+            alt={alt}
+            roomId={ctx.mediaContext.roomId}
+            authorId={ctx.mediaContext.authorId}
+          />,
+        )
+      } else {
+        // Images are shown as their alt text and address, never rendered.
+        const label = alt && src ? `${alt} (${src})` : alt || src
+        if (label) out.push(label)
+      }
     } else if (match[5] !== undefined && match[6] !== undefined) {
       const labelRaw = match[5]
       const title = match[7] ?? match[8] ?? match[9]
@@ -466,7 +484,7 @@ function parseBlocks(text: string, ctx: InlineContext): ReactNode[] {
   return nodes
 }
 
-export function Markdown({ text, members, onMentionClick, className }: MarkdownProps) {
+export function Markdown({ text, members, onMentionClick, mediaContext, className }: MarkdownProps) {
   const behindGateway =
     typeof window !== 'undefined' &&
     isBehindFreenetGateway(window.location.pathname)
@@ -494,9 +512,10 @@ export function Markdown({ text, members, onMentionClick, className }: MarkdownP
       memberRegex,
       genericMentionRegex: /(?<![\w.])@[A-Za-z][\w-]*/g,
       onMentionClick,
+      mediaContext,
       behindGateway,
     }
-  }, [members, onMentionClick, behindGateway])
+  }, [members, onMentionClick, mediaContext, behindGateway])
 
   return (
     <div

@@ -8,15 +8,20 @@ import {
 } from 'react'
 import {
   ArrowBendUpLeftIcon,
+  ImageSquareIcon,
   PaperPlaneRightIcon,
   SmileyIcon,
+  SpinnerGapIcon,
   XIcon,
 } from '@phosphor-icons/react'
+import { toast } from 'sonner'
 import { cn } from '@better-river/ui/lib/utils'
 import { MemberIdTag } from '#/components/members/member-id-tag'
 import { avatarStyle, initials } from '#/lib/format'
 import { draftKey, useAppStore } from '#/lib/store'
 import { useDraft } from '#/lib/drafts'
+import { roomMediaErrorMessage, uploadPrivateRoomImage } from '#/lib/room-media'
+import { encodeRoomImageMarker } from '#/lib/room-media-token'
 import type { Member } from '#/lib/types'
 import { EmojiPicker } from './emoji-picker'
 
@@ -61,6 +66,8 @@ export function MessageInput({
   const composingRef = useRef(false)
   const sendingRef = useRef(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const imageInputRef = useRef<HTMLInputElement>(null)
+  const [uploading, setUploading] = useState(false)
 
   useEffect(() => {
     setMention(null)
@@ -196,6 +203,27 @@ export function MessageInput({
     }
   }
 
+  const uploadImage = async (file: File) => {
+    if (uploading) return
+    setUploading(true)
+    try {
+      const reference = await uploadPrivateRoomImage(file, {
+        conversationId: roomId,
+        authorId: identity.id,
+        epoch: 0,
+      })
+      const marker = encodeRoomImageMarker(reference)
+      const id = await sendMessage(roomId, marker, replyTo?.id)
+      if (!id) return
+      onCancelReply?.()
+      requestAnimationFrame(() => textareaRef.current?.focus())
+    } catch (err) {
+      toast.error(`Could not upload image: ${roomMediaErrorMessage(err)}`)
+    } finally {
+      setUploading(false)
+    }
+  }
+
   const canSend = body.trim().length > 0
 
   return (
@@ -296,6 +324,34 @@ export function MessageInput({
             </div>
           )}
 
+          <input
+            ref={imageInputRef}
+            data-testid="composer-image-input"
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) void uploadImage(file)
+            }}
+          />
+          <button
+            type="button"
+            data-testid="composer-image-button"
+            aria-label="Attach private image"
+            title="Attach image (private to this room)"
+            disabled={uploading}
+            onClick={() => imageInputRef.current?.click()}
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl text-text-muted transition-colors hover:bg-surface-hover hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-40"
+          >
+            {uploading ? (
+              <SpinnerGapIcon className="size-[18px] animate-spin" aria-hidden="true" />
+            ) : (
+              <ImageSquareIcon className="size-[18px]" aria-hidden="true" />
+            )}
+          </button>
+
           <EmojiPicker
             side="top"
             align="start"
@@ -355,9 +411,19 @@ export function MessageInput({
           </button>
         </div>
 
-        <p className="mt-1.5 hidden px-1 text-[12px] text-text-muted sm:block">
-          Enter to send · Shift+Enter for newline
-        </p>
+        {uploading ? (
+          <p
+            role="status"
+            data-testid="composer-image-uploading"
+            className="mt-1.5 px-1 text-[12px] text-text-muted"
+          >
+            Encrypting and publishing private image…
+          </p>
+        ) : (
+          <p className="mt-1.5 hidden px-1 text-[12px] text-text-muted sm:block">
+            Enter to send · Shift+Enter for newline
+          </p>
+        )}
       </form>
     </div>
   )

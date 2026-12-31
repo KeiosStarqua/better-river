@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
@@ -21,6 +22,17 @@ const config = defineConfig(({ command }) => ({
     },
   },
   plugins: [
+    {
+      name: 'better-river-raw-wasm',
+      enforce: 'pre',
+      load(id) {
+        const file = id.split('?')[0]
+        if (file.endsWith('.wasm')) {
+          const b64 = readFileSync(file).toString('base64')
+          return `const s=atob(${JSON.stringify(b64)});export default Uint8Array.from(s,(c)=>c.charCodeAt(0))`
+        }
+      },
+    },
     devtools(),
     tailwindcss(),
     tanstackStart({ spa: { enabled: true }, router: { basepath: '/' } }),

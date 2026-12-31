@@ -1,5 +1,7 @@
 import { createConnectionGate } from './connection-gate'
 import { currentBridge, nodeWebSocketUrl, openBridge } from './transport'
+
+export { nodeWebSocketUrl } from './transport'
 import type { BridgeSnapshot } from './types'
 
 export type {

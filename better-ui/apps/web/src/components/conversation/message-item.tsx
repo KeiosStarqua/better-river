@@ -465,6 +465,7 @@ function ChatMessageItem({
                 text={displayText}
                 members={members}
                 onMentionClick={(memberId) => updateUi({ memberInfoId: memberId })}
+                mediaContext={{ roomId, authorId: message.authorId }}
               />
             </div>
             <LinkPreview text={message.body} />

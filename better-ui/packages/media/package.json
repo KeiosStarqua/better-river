@@ -1,0 +1,16 @@
+{
+  "name": "@better-river/media",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./freeimg-media-object.wasm": "./artifacts/freeimg-media-object.wasm"
+  },
+  "dependencies": {
+    "@noble/ciphers": "2.5.0",
+    "@noble/hashes": "2.5.1",
+    "@noble/curves": "2.5.2",
+    "@freenetorg/freenet-stdlib": "0.4.0"
+  }
+}
