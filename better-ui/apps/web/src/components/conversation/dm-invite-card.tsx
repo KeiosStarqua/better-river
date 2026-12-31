@@ -3,10 +3,17 @@ import { useNavigate } from '@tanstack/react-router'
 import { CheckIcon, EnvelopeSimpleIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { Button } from '@better-river/ui/components/button'
+import { cn } from '@better-river/ui/lib/utils'
 import { useAppStore } from '#/lib/store'
 import type { DmMessage } from '#/lib/types'
 
-export function DmInviteCard({ message }: { message: DmMessage }) {
+export function DmInviteCard({
+  message,
+  isSelf = false,
+}: {
+  message: DmMessage
+  isSelf?: boolean
+}) {
   const store = useAppStore()
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
@@ -37,7 +44,10 @@ export function DmInviteCard({ message }: { message: DmMessage }) {
   return (
     <div
       data-testid={sent ? 'dm-sent-invite-card' : 'dm-invite-card'}
-      className="max-w-[78%] rounded-2xl border border-border bg-surface p-3 text-sm text-text"
+      className={cn(
+        'max-w-[78%] rounded-2xl border p-3 text-sm text-text',
+        isSelf ? 'border-bubble-self/50 bg-accent-soft' : 'border-border bg-surface',
+      )}
     >
       <div className="flex items-start gap-2">
         <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-link">

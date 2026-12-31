@@ -38,6 +38,8 @@
   --river-link: var(--river-accent);
   --river-link-hover: oklch(0.42 0.11 262);
   --river-accent-soft: color-mix(in srgb, var(--river-link) 9%, transparent);
+  --river-bubble-self: oklch(0.46 0.11 262);
+  --river-bubble-self-text: #ffffff;
   --river-rail: #f4f4f6;
   --river-row-hover: color-mix(in srgb, var(--river-surface) 40%, transparent);
   --river-row-self: color-mix(in srgb, var(--river-link) 6%, var(--river-panel));
@@ -76,6 +78,8 @@
   --river-link: var(--river-accent);
   --river-link-hover: var(--river-accent-hover);
   --river-accent-soft: color-mix(in srgb, var(--river-link) 15%, transparent);
+  --river-bubble-self: oklch(0.42 0.09 262);
+  --river-bubble-self-text: #f5f7ff;
   --river-rail: #0f0f11;
   --river-success-bg: #052e16;
   --river-warning-bg: #422006;
@@ -109,6 +113,8 @@
   --color-accent: var(--river-accent);
   --color-accent-hover: var(--river-accent-hover);
   --color-accent-soft: var(--river-accent-soft);
+  --color-bubble-self: var(--river-bubble-self);
+  --color-bubble-self-text: var(--river-bubble-self-text);
   --color-link: var(--river-link);
   --color-link-hover: var(--river-link-hover);
   --color-rail: var(--river-rail);

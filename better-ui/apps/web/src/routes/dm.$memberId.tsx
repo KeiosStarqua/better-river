@@ -77,7 +77,8 @@ function DmNotFound({ backRoomId }: { backRoomId: string | null }) {
 function DmPage() {
   const { memberId } = Route.useParams()
   const store = useAppStore()
-  const { selectDm, markDmRead, membersByRoom, identity, dmThreads, activeRoomId, loaded } = store
+  const { selectDm, markDmRead, membersByRoom, rooms, identity, dmThreads, activeRoomId, loaded } =
+    store
 
   useEffect(() => {
     selectDm(memberId)
@@ -100,6 +101,9 @@ function DmPage() {
     null
   const backRoomId = memberRoomId ?? activeRoomId ?? null
   const threadRoomId = thread?.roomId ?? memberRoomId
+  // The thread belongs to its own source room, whose current identity may
+  // differ from the active room's identity.
+  const threadSelfId = rooms.find((room) => room.id === threadRoomId)?.selfMemberId ?? identity.id
   const messageCount = messages.length
 
   useEffect(() => {
@@ -119,11 +123,7 @@ function DmPage() {
     <div key={member.id} className="flex h-full min-h-0 flex-col bg-panel">
       <div className="room-enter flex min-h-0 flex-1 flex-col">
         <DmHeader member={member} backRoomId={backRoomId} />
-        <DmMessageList
-          member={member}
-          messages={messages}
-          identityId={identity.id}
-        />
+        <DmMessageList member={member} messages={messages} identityId={threadSelfId} />
         <div className="shrink-0 border-t border-border bg-panel px-3 py-3 sm:px-4">
           <p
             data-testid="dm-encryption-note"

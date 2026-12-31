@@ -40,10 +40,12 @@ function DmMessageRow({
   message,
   isSelf,
   grouped,
+  senderLabel,
 }: {
   message: DmMessage
   isSelf: boolean
   grouped: boolean
+  senderLabel: string
 }) {
   const translation = useMessageTranslation(message.body, isSelf)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -61,13 +63,19 @@ function DmMessageRow({
     return (
       <div
         data-testid={`dm-message-${message.id}`}
+        data-dm-self={isSelf ? 'true' : 'false'}
         className={cn(
           'flex flex-col px-4',
           isSelf ? 'items-end' : 'items-start',
           grouped ? 'mt-0.5' : 'mt-2.5',
         )}
       >
-        <DmInviteCard message={message} />
+        {!grouped ? (
+          <span className="mb-0.5 px-1 text-[12px] font-medium text-text-muted">
+            {senderLabel}
+          </span>
+        ) : null}
+        <DmInviteCard message={message} isSelf={isSelf} />
         <div
           className={cn(
             'mt-1 flex items-center gap-1.5 text-[11px] text-text-muted',
@@ -89,6 +97,7 @@ function DmMessageRow({
     <div
       ref={translation.observe}
       data-testid={`dm-message-${message.id}`}
+      data-dm-self={isSelf ? 'true' : 'false'}
       {...longPress}
       className={cn(
         'relative flex flex-col px-4 [-webkit-touch-callout:none]',
@@ -96,12 +105,17 @@ function DmMessageRow({
         grouped ? 'mt-0.5' : 'mt-2.5',
       )}
     >
+      {!grouped ? (
+        <span className="mb-0.5 px-1 text-[12px] font-medium text-text-muted">
+          {senderLabel}
+        </span>
+      ) : null}
       <div
         className={cn(
-          'max-w-[78%] rounded-2xl border px-3.5 py-2 text-sm leading-[22px] break-words text-text',
+          'max-w-[78%] rounded-2xl border px-3.5 py-2 text-sm leading-[22px] break-words',
           isSelf
-            ? 'rounded-br-md border-link/25 bg-accent-soft'
-            : 'rounded-bl-md border-border bg-surface',
+            ? 'rounded-br-md border-transparent bg-bubble-self text-bubble-self-text'
+            : 'rounded-bl-md border-border bg-surface text-text',
         )}
       >
         <p className="whitespace-pre-wrap">{displayText}</p>
@@ -190,6 +204,7 @@ export function DmMessageList({ member, messages, identityId }: DmMessageListPro
         message={message}
         isSelf={isSelf}
         grouped={grouped}
+        senderLabel={isSelf ? 'You' : member.displayName}
       />,
     )
     prev = message
