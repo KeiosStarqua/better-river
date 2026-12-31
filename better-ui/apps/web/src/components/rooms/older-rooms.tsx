@@ -99,7 +99,7 @@ export function OlderRooms({ offerButton = true }: { offerButton?: boolean }) {
           data-testid="older-rooms-button"
           disabled={status === 'looking'}
           onClick={() => store.lookOlderRooms()}
-          className="w-full rounded-lg px-3 py-1 text-xs text-text-muted transition-colors hover:text-text disabled:opacity-50"
+          className="inline-flex min-h-11 w-full items-center justify-center rounded-lg px-3 py-1 text-xs text-text-muted transition-colors hover:text-text disabled:opacity-50 md:min-h-0"
         >
           Look for rooms from older versions
         </button>

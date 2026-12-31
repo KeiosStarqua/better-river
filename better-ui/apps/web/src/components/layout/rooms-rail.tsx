@@ -134,7 +134,7 @@ function SortableRoom({
         disabled={disabled}
         aria-label="Drag to reorder room"
         title="Drag to reorder"
-        className="absolute left-0 top-1/2 z-10 flex size-5 -translate-y-1/2 cursor-grab touch-none items-center justify-center rounded text-text-muted opacity-0 transition-opacity hover:bg-surface hover:text-text focus-visible:opacity-100 disabled:cursor-default disabled:opacity-0 group-hover:opacity-100"
+        className="absolute left-0 top-1/2 z-10 flex size-6 -translate-y-1/2 cursor-grab touch-none items-center justify-center rounded text-text-muted opacity-0 transition-opacity hover:bg-surface hover:text-text focus-visible:opacity-100 disabled:cursor-default disabled:opacity-0 group-hover:opacity-100"
         data-testid={`room-drag-handle-${id}`}
       >
         <DotsSixVerticalIcon className="size-3.5" aria-hidden="true" />
@@ -187,7 +187,7 @@ function RoomRow({
         }}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'flex items-start gap-2.5 rounded-lg py-2 pl-6 pr-8 outline-none transition-colors [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring',
+          'flex items-start gap-2.5 rounded-lg py-2 pl-6 pr-12 outline-none transition-colors [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring md:pr-8',
           active
             ? 'bg-accent-soft text-link'
             : 'text-text hover:bg-row-hover',
@@ -196,41 +196,52 @@ function RoomRow({
       >
         <AvatarDisc name={room.name} hue={room.avatarHue} />
         <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-center gap-1">
-            {room.pinned && (
-              <PushPinIcon
-                className={cn(
-                  'size-3 shrink-0',
-                  active ? 'text-link' : 'text-text-muted',
-                )}
-                aria-label="Pinned"
-                role="img"
-              />
-            )}
-            {room.privacy === 'private' && (
-              <LockIcon
-                className={cn(
-                  'size-3 shrink-0',
-                  active ? 'text-link' : 'text-text-muted',
-                )}
-                aria-label="Private room"
-                role="img"
-              />
-            )}
+          <span className="flex min-w-0 items-center gap-1.5">
             <span
               className={cn(
-                'truncate text-sm font-semibold',
+                'min-w-0 flex-1 truncate text-sm font-semibold',
                 active && 'text-link',
               )}
             >
               {room.name}
             </span>
+            <span className="flex shrink-0 items-center gap-1">
+              {room.pinned && (
+                <PushPinIcon
+                  className={cn(
+                    'size-3 shrink-0',
+                    active ? 'text-link' : 'text-text-muted',
+                  )}
+                  aria-label="Pinned"
+                  role="img"
+                />
+              )}
+              {room.privacy === 'private' && (
+                <LockIcon
+                  className={cn(
+                    'size-3 shrink-0',
+                    active ? 'text-link' : 'text-text-muted',
+                  )}
+                  aria-label="Private room"
+                  role="img"
+                />
+              )}
+              <span
+                className={cn(
+                  'shrink-0 text-[12px] tabular-nums',
+                  active ? 'text-link' : 'text-text-muted',
+                )}
+              >
+                {formatRelative(room.lastActivityAt)}
+              </span>
+            </span>
           </span>
           <span className="mt-0.5 flex min-w-0 items-center gap-1.5">
             <span
+              title={snippet}
               className={cn(
                 'min-w-0 flex-1 truncate text-xs',
-                active ? 'text-link/80' : 'text-text-muted',
+                active ? 'text-link' : 'text-text-muted',
               )}
             >
               {snippet}
@@ -245,20 +256,12 @@ function RoomRow({
             )}
             {room.unreadCount > 0 && (
               <span
-                className="min-w-4 shrink-0 rounded-full bg-link px-1 py-px text-center text-[11px] font-bold leading-tight text-white"
+                className="min-w-4 shrink-0 rounded-full bg-link px-1 py-px text-center text-[11px] font-bold leading-tight text-bg"
                 aria-label={`${room.unreadCount} unread`}
               >
                 {room.unreadCount}
               </span>
             )}
-            <span
-              className={cn(
-                'shrink-0 text-[11px]',
-                active ? 'text-link/70' : 'text-text-muted',
-              )}
-            >
-              {formatRelative(room.lastActivityAt)}
-            </span>
           </span>
         </span>
       </Link>
@@ -268,7 +271,7 @@ function RoomRow({
             type="button"
             variant="ghost"
             size="icon-xs"
-            className="absolute right-1 top-1/2 -translate-y-1/2 text-text-muted opacity-60 transition-opacity hover:bg-surface hover:text-text focus-visible:opacity-100 data-[state=open]:opacity-100 md:opacity-0 md:group-hover:opacity-100"
+            className="absolute right-0 top-1/2 size-11 -translate-y-1/2 text-text-muted opacity-60 transition-opacity hover:bg-surface hover:text-text focus-visible:opacity-100 data-[state=open]:opacity-100 md:right-1 md:size-6 md:opacity-0 md:group-hover:opacity-100"
             aria-label={`Actions for ${room.name}`}
             title="Room actions"
             data-testid={`room-actions-${room.id}`}
@@ -372,7 +375,7 @@ function DmRow({
         }}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'flex items-center gap-2.5 rounded-lg py-2 pl-2 pr-8 outline-none transition-colors [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring',
+          'flex items-center gap-2.5 rounded-lg py-2 pl-2 pr-12 outline-none transition-colors [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring sm:pr-8',
           active
             ? 'bg-accent-soft text-link'
             : 'text-text hover:bg-row-hover',
@@ -384,7 +387,7 @@ function DmRow({
           <span className="flex min-w-0 items-center gap-1.5">
             <span
               className={cn(
-                'truncate text-sm font-semibold',
+                'min-w-0 flex-1 truncate text-sm font-semibold',
                 active && 'text-link',
               )}
             >
@@ -392,8 +395,8 @@ function DmRow({
             </span>
             <span
               className={cn(
-                'ml-auto shrink-0 text-[11px]',
-                active ? 'text-link/70' : 'text-text-muted',
+                'shrink-0 text-[12px] tabular-nums',
+                active ? 'text-link' : 'text-text-muted',
               )}
             >
               {formatRelative(thread.lastActivityAt)}
@@ -401,16 +404,17 @@ function DmRow({
           </span>
           <span className="mt-0.5 flex min-w-0 items-center gap-1.5">
             <span
+              title={preview}
               className={cn(
                 'min-w-0 flex-1 truncate text-xs',
-                active ? 'text-link/80' : 'text-text-muted',
+                active ? 'text-link' : 'text-text-muted',
               )}
             >
               {preview}
             </span>
             {thread.unreadCount > 0 && (
               <span
-                className="min-w-4 shrink-0 rounded-full bg-link px-1 py-px text-center text-[11px] font-bold leading-tight text-white"
+                className="min-w-4 shrink-0 rounded-full bg-link px-1 py-px text-center text-[11px] font-bold leading-tight text-bg"
                 aria-label={`${thread.unreadCount} unread`}
               >
                 {thread.unreadCount}
@@ -428,7 +432,7 @@ function DmRow({
           event.preventDefault()
           store.archiveDmThread(thread.roomId, thread.memberId)
         }}
-        className="absolute right-1 top-1/2 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded text-text-muted opacity-100 transition hover:bg-surface hover:text-danger sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+        className="absolute right-0 top-1/2 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded text-text-muted opacity-100 transition hover:bg-surface hover:text-danger sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 md:right-1 md:size-6"
       >
         <XIcon className="size-3" aria-hidden="true" />
       </button>
@@ -663,182 +667,252 @@ export function RoomsRail() {
             alt=""
             className="h-7 w-7 shrink-0"
           />
-          <span className="min-w-0 flex-1 truncate text-lg font-black tracking-tight text-text">
+          <span className="min-w-0 truncate text-lg font-black tracking-tight text-text">
             Better River
           </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            onClick={cycleTheme}
-            aria-label={`Theme: ${themeMeta.label}. Click to change theme.`}
-            title={`Theme: ${themeMeta.label}`}
-            data-testid="theme-toggle"
-          >
-            <ThemeIcon className="size-4" aria-hidden="true" />
-          </Button>
-          <Popover open={mentionsOpen} onOpenChange={setMentionsOpen}>
-            <PopoverTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="relative"
-                aria-label={
-                  unreadMentions.length > 0
-                    ? `Mentions, ${unreadMentions.length} unread`
-                    : 'Mentions'
-                }
-                title="Mentions"
-                data-testid="mentions-inbox-button"
-              >
-                <BellIcon className="size-4" aria-hidden="true" />
-                {unreadMentions.length > 0 && (
-                  <span
-                    className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[11px] font-bold leading-none text-white"
-                    aria-hidden="true"
-                  >
-                    {unreadMentions.length > 9 ? '9+' : unreadMentions.length}
-                  </span>
-                )}
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent
-              align="start"
-              side="right"
-              sideOffset={8}
-              className="w-80 max-w-[calc(100vw-1rem)] p-0"
+          {store.connectionStatus === 'connected' && (
+            <span
+              role="status"
+              className="inline-flex shrink-0 items-center"
+              aria-label={`Network status: ${connection.label}`}
+              title={`Network: ${connection.label}`}
+              data-testid="connection-status"
             >
-              <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
-                <span className="text-sm font-semibold text-text">Mentions</span>
+              <StatusDot
+                status={store.connectionStatus}
+                label={connection.label}
+                tone={connection.tone}
+                shape={connection.shape}
+                pulse={connection.pulse}
+                size="sm"
+                showLabel={false}
+              />
+            </span>
+          )}
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="size-11 md:size-7"
+              onClick={cycleTheme}
+              aria-label={`Theme: ${themeMeta.label}. Click to change theme.`}
+              title={`Theme: ${themeMeta.label}`}
+              data-testid="theme-toggle"
+            >
+              <ThemeIcon className="size-4" aria-hidden="true" />
+            </Button>
+            <Popover open={mentionsOpen} onOpenChange={setMentionsOpen}>
+              <PopoverTrigger asChild>
                 <Button
                   type="button"
                   variant="ghost"
-                  size="xs"
-                  disabled={unreadMentions.length === 0}
-                  onClick={() => store.markAllMentionsRead()}
-                  data-testid="mentions-mark-all-read"
+                  size="icon-sm"
+                  className="relative size-11 md:size-7"
+                  aria-label={
+                    unreadMentions.length > 0
+                      ? `Mentions, ${unreadMentions.length} unread`
+                      : 'Mentions'
+                  }
+                  title="Mentions"
+                  data-testid="mentions-inbox-button"
                 >
-                  Mark all read
+                  <BellIcon className="size-4" aria-hidden="true" />
+                  {unreadMentions.length > 0 && (
+                    <span
+                      className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[11px] font-bold leading-none text-white"
+                      aria-hidden="true"
+                    >
+                      {unreadMentions.length > 9 ? '9+' : unreadMentions.length}
+                    </span>
+                  )}
                 </Button>
-              </div>
-              {sortedMentions.length === 0 ? (
-                <p className="px-3 py-6 text-center text-xs text-text-muted">
-                  No mentions yet. You will see them here when someone @mentions
-                  you.
-                </p>
-              ) : (
-                <ul className="max-h-80 overflow-y-auto">
-                  {sortedMentions.map((mention) => (
-                    <li key={mention.id} className="border-b border-border last:border-b-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openMention(mention.id, mention.roomId, mention.messageId)
-                        }
-                        className={cn(
-                          'flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                          !mention.read && 'bg-accent-soft',
-                        )}
-                        data-testid={`mention-item-${mention.id}`}
-                      >
-                        <AvatarDisc
-                          name={mention.authorName}
-                          hue={mention.authorHue}
-                          size="sm"
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="flex items-baseline gap-2">
-                            <span className="truncate text-xs font-semibold text-text">
-                              {mention.authorName}
-                            </span>
-                            <span className="truncate text-[12px] text-text-muted">
-                              {mention.roomName}
-                            </span>
-                            <span className="ml-auto shrink-0 text-[11px] text-text-muted">
-                              {formatRelative(mention.timestamp)}
-                            </span>
-                          </span>
-                          <span className="mt-0.5 line-clamp-2 block text-xs leading-snug text-text-secondary">
-                            {mention.preview}
-                          </span>
-                        </span>
-                        {!mention.read && (
-                          <span
-                            className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-link"
-                            aria-label="Unread"
+              </PopoverTrigger>
+              <PopoverContent
+                align="start"
+                side="right"
+                sideOffset={8}
+                className="w-80 max-w-[calc(100vw-1rem)] p-0"
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+                  <span className="text-sm font-semibold text-text">Mentions</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    disabled={unreadMentions.length === 0}
+                    onClick={() => store.markAllMentionsRead()}
+                    data-testid="mentions-mark-all-read"
+                  >
+                    Mark all read
+                  </Button>
+                </div>
+                {sortedMentions.length === 0 ? (
+                  <p className="px-3 py-6 text-center text-xs text-text-muted">
+                    No mentions yet. You will see them here when someone @mentions
+                    you.
+                  </p>
+                ) : (
+                  <ul className="max-h-80 overflow-y-auto">
+                    {sortedMentions.map((mention) => (
+                      <li key={mention.id} className="border-b border-border last:border-b-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openMention(mention.id, mention.roomId, mention.messageId)
+                          }
+                          className={cn(
+                            'flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                            !mention.read && 'bg-accent-soft',
+                          )}
+                          data-testid={`mention-item-${mention.id}`}
+                        >
+                          <AvatarDisc
+                            name={mention.authorName}
+                            hue={mention.authorHue}
+                            size="sm"
                           />
-                        )}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </PopoverContent>
-          </Popover>
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-baseline gap-2">
+                              <span className="truncate text-xs font-semibold text-text">
+                                {mention.authorName}
+                              </span>
+                              <span className="truncate text-[12px] text-text-muted">
+                                {mention.roomName}
+                              </span>
+                              <span className="ml-auto shrink-0 text-[12px] tabular-nums text-text-muted">
+                                {formatRelative(mention.timestamp)}
+                              </span>
+                            </span>
+                            <span className="mt-0.5 line-clamp-2 block text-xs leading-snug text-text-secondary">
+                              {mention.preview}
+                            </span>
+                          </span>
+                          {!mention.read && (
+                            <span
+                              className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-link"
+                              aria-label="Unread"
+                            />
+                          )}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </PopoverContent>
+            </Popover>
+          </div>
         </div>
-        <div
-          role="status"
-          className="inline-flex w-fit items-center gap-1 rounded-full border border-border bg-panel px-2 py-0.5 text-xs"
-          aria-label={`Network status: ${connection.label}`}
-          title={`Network: ${connection.label}`}
-          data-testid="connection-status"
-        >
-          <StatusDot
-            status={store.connectionStatus}
-            label={connection.label}
-            tone={connection.tone}
-            shape={connection.shape}
-            pulse={connection.pulse}
-            size="sm"
-          />
-        </div>
+        {store.connectionStatus !== 'connected' && (
+          <div
+            role="status"
+            className="inline-flex w-fit items-center gap-1 rounded-full border border-border bg-panel px-2 py-0.5 text-xs"
+            aria-label={`Network status: ${connection.label}`}
+            title={`Network: ${connection.label}`}
+            data-testid="connection-status"
+          >
+            <StatusDot
+              status={store.connectionStatus}
+              label={connection.label}
+              tone={connection.tone}
+              shape={connection.shape}
+              pulse={connection.pulse}
+              size="sm"
+            />
+          </div>
+        )}
       </header>
 
-      <div className="flex shrink-0 flex-col gap-2 px-3 pb-2 pt-3">
+      <div className="flex shrink-0 items-center gap-2 px-3 pb-2 pt-3">
+        <div className="relative min-w-0 flex-1">
+          <MagnifyingGlassIcon
+            className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-text-muted"
+            aria-hidden="true"
+          />
+          <Input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (
+                railTab === 'rooms' &&
+                event.key === 'Enter' &&
+                roomKeyQuery
+              ) {
+                event.preventDefault()
+                void openRoomByKey(roomKeyQuery)
+              }
+            }}
+            placeholder={railTab === 'rooms' ? 'Search rooms' : 'Search DMs'}
+            aria-label={
+              railTab === 'rooms'
+                ? 'Search rooms or enter a room ID'
+                : 'Search direct messages'
+            }
+            className="h-11 bg-panel pl-7 pr-11 text-xs md:h-8 md:pr-7 md:text-xs"
+            data-testid="room-search-input"
+          />
+          {query.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              className="absolute right-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-text-muted hover:bg-surface hover:text-text md:size-6"
+              aria-label={
+                railTab === 'rooms'
+                  ? 'Clear room search'
+                  : 'Clear direct message search'
+              }
+            >
+              <XIcon className="size-3" aria-hidden="true" />
+            </button>
+          )}
+        </div>
         {railTab === 'rooms' ? (
-          <div className="grid grid-cols-2 gap-2">
+          <>
             <Button
               type="button"
-              size="sm"
-              className="h-8 justify-center gap-1.5 text-xs"
+              size="icon"
+              className="size-11 md:size-8"
               onClick={() => store.updateUi({ createRoomOpen: true })}
+              aria-label="New room"
+              title="New room"
               data-testid="create-room-button"
             >
-              <PlusIcon className="size-3.5" aria-hidden="true" />
-              New room
+              <PlusIcon className="size-4" aria-hidden="true" />
             </Button>
             <Button
               asChild
               variant="outline"
-              size="sm"
-              className="h-8 justify-center gap-1.5 text-xs"
+              size="icon"
+              className="size-11 md:size-8"
             >
               <Link
                 to="/discover"
                 onClick={() => store.setMobileView('chat')}
+                aria-label="Discover rooms"
+                title="Discover rooms"
                 data-testid="discover-rooms-button"
               >
-                <CompassIcon className="size-3.5" aria-hidden="true" />
-                Discover
+                <CompassIcon className="size-4" aria-hidden="true" />
               </Link>
             </Button>
-          </div>
+          </>
         ) : (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
-                className="h-8 w-full justify-center gap-1.5 text-xs"
+                size="icon"
+                className="size-11 md:size-8"
+                aria-label="New message"
+                title="New message"
                 data-testid="new-dm-button"
               >
-                <PlusIcon className="size-3.5" aria-hidden="true" />
-                New message
+                <PlusIcon className="size-4" aria-hidden="true" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="max-h-72 w-52 overflow-y-auto">
+            <DropdownMenuContent align="end" className="max-h-72 w-52 overflow-y-auto">
               <DropdownMenuLabel>Start a direct message</DropdownMenuLabel>
               {otherMembers.length === 0 ? (
                 <p className="px-1.5 py-2 text-xs text-text-muted">
@@ -871,53 +945,6 @@ export function RoomsRail() {
             </DropdownMenuContent>
           </DropdownMenu>
         )}
-        <div className="relative">
-          <MagnifyingGlassIcon
-            className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-muted"
-            aria-hidden="true"
-          />
-          <Input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (
-                railTab === 'rooms' &&
-                event.key === 'Enter' &&
-                roomKeyQuery
-              ) {
-                event.preventDefault()
-                void openRoomByKey(roomKeyQuery)
-              }
-            }}
-            placeholder={
-              railTab === 'rooms'
-                ? 'Search rooms or room ID'
-                : 'Search direct messages'
-            }
-            aria-label={
-              railTab === 'rooms'
-                ? 'Search rooms or enter a room ID'
-                : 'Search direct messages'
-            }
-            className="h-8 bg-panel pl-8 pr-7 text-xs"
-            data-testid="room-search-input"
-          />
-          {query.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              className="absolute right-1.5 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-text-muted hover:bg-surface hover:text-text"
-              aria-label={
-                railTab === 'rooms'
-                  ? 'Clear room search'
-                  : 'Clear direct message search'
-              }
-            >
-              <XIcon className="size-3" aria-hidden="true" />
-            </button>
-          )}
-        </div>
       </div>
 
       <Tabs
@@ -928,8 +955,12 @@ export function RoomsRail() {
         }}
         className="flex min-h-0 flex-1 flex-col gap-0"
       >
-        <TabsList className="mx-3 mb-2 grid w-auto shrink-0 grid-cols-2">
-          <TabsTrigger value="rooms" data-testid="rail-tab-rooms">
+        <TabsList className="mx-3 mb-2 grid w-auto shrink-0 grid-cols-2 group-data-horizontal/tabs:h-[52px] md:group-data-horizontal/tabs:h-8">
+          <TabsTrigger
+            value="rooms"
+            data-testid="rail-tab-rooms"
+            className="data-[state=inactive]:text-text-secondary dark:data-[state=inactive]:text-text-secondary"
+          >
             Rooms
             {unreadRooms > 0 ? (
               <span
@@ -940,7 +971,11 @@ export function RoomsRail() {
               </span>
             ) : null}
           </TabsTrigger>
-          <TabsTrigger value="dms" data-testid="rail-tab-dms">
+          <TabsTrigger
+            value="dms"
+            data-testid="rail-tab-dms"
+            className="data-[state=inactive]:text-text-secondary dark:data-[state=inactive]:text-text-secondary"
+          >
             DMs
             {unreadDms > 0 ? (
               <span
@@ -1010,6 +1045,9 @@ export function RoomsRail() {
             <div className="mx-1 rounded-lg px-3 py-5 text-center">
               <p className="text-xs text-text-muted">
                 No rooms match your search
+              </p>
+              <p className="mt-1 text-xs text-text-muted">
+                Or paste a room link or ID to open it.
               </p>
               <button
                 type="button"
@@ -1162,59 +1200,66 @@ export function RoomsRail() {
       </TabsContent>
       </Tabs>
 
-      <footer className="flex shrink-0 flex-col gap-1 border-t border-border p-2">
+      <footer className="flex shrink-0 items-center gap-1 border-t border-border p-2">
         <Link
           to="/identities"
           onClick={() => store.setMobileView('chat')}
           aria-current={pathname === '/identities' ? 'page' : undefined}
+          aria-label="Identities"
+          title="Identities"
           className={cn(
-            'flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+            'flex h-11 flex-1 items-center justify-center rounded-lg outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring md:h-10',
             pathname === '/identities'
               ? 'bg-accent-soft text-link'
-              : 'text-text hover:bg-row-hover',
+              : 'text-text-muted hover:bg-row-hover hover:text-text',
           )}
           data-testid="rail-identities-link"
         >
-          <IdentificationCardIcon className="size-4 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate">Identities</span>
+          <IdentificationCardIcon className="size-5 shrink-0" aria-hidden="true" />
         </Link>
         <Link
           to="/invites"
           onClick={() => store.setMobileView('chat')}
           aria-current={pathname === '/invites' ? 'page' : undefined}
+          aria-label={
+            pendingInvites > 0 ? `Invites, ${pendingInvites} pending` : 'Invites'
+          }
+          title="Invites"
           className={cn(
-            'flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+            'flex h-11 flex-1 items-center justify-center rounded-lg outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring md:h-10',
             pathname === '/invites'
               ? 'bg-accent-soft text-link'
-              : 'text-text hover:bg-row-hover',
+              : 'text-text-muted hover:bg-row-hover hover:text-text',
           )}
           data-testid="rail-invites-link"
         >
-          <TrayIcon className="size-4 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate">Invites</span>
-          {pendingInvites > 0 && (
-            <span
-              className="min-w-4 rounded-full bg-link px-1 py-px text-center text-[11px] font-bold leading-tight text-white"
-              aria-label={`${pendingInvites} pending`}
-            >
-              {pendingInvites}
-            </span>
-          )}
+          <span className="relative inline-flex">
+            <TrayIcon className="size-5 shrink-0" aria-hidden="true" />
+            {pendingInvites > 0 && (
+              <span
+                className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-link px-1 text-[11px] font-bold leading-none text-bg"
+                aria-label={`${pendingInvites} pending`}
+              >
+                {pendingInvites}
+              </span>
+            )}
+          </span>
         </Link>
         <Link
           to="/settings"
           onClick={() => store.setMobileView('chat')}
           aria-current={pathname === '/settings' ? 'page' : undefined}
+          aria-label="Settings"
+          title="Settings"
           className={cn(
-            'flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+            'flex h-11 flex-1 items-center justify-center rounded-lg outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring md:h-10',
             pathname === '/settings'
               ? 'bg-accent-soft text-link'
-              : 'text-text hover:bg-row-hover',
+              : 'text-text-muted hover:bg-row-hover hover:text-text',
           )}
           data-testid="rail-settings-link"
         >
-          <GearIcon className="size-4 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate">Settings</span>
+          <GearIcon className="size-5 shrink-0" aria-hidden="true" />
         </Link>
       </footer>
     </aside>
