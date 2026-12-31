@@ -49,6 +49,7 @@ import { DragDropProvider } from '@dnd-kit/react'
 import { isSortable, useSortable } from '@dnd-kit/react/sortable'
 import { cn } from '@better-river/ui/lib/utils'
 import { OlderRooms } from '#/components/rooms/older-rooms'
+import { BetterRiverRoomButton } from '#/components/rooms/better-river-room-button'
 import { useAppStore } from '#/lib/store'
 import { useLongPress } from '#/lib/use-long-press'
 import type { DmThread, Member, Room, SyncStatus, ThemeMode } from '#/lib/types'
@@ -973,22 +974,25 @@ export function RoomsRail() {
             <div className="mx-1 rounded-lg border border-dashed border-border px-3 py-5 text-center">
               <p className="text-sm font-semibold text-text">No rooms yet</p>
               <p className="mt-1 text-xs text-text-muted">
-                Create a room or discover public rooms on Freenet.
+                Create a room, join the Better River room, or discover public
+                rooms on Freenet.
               </p>
-              <Button
-                asChild
-                variant="outline"
-                size="sm"
-                className="mt-3"
-              >
-                <Link
-                  to="/discover"
-                  onClick={() => store.setMobileView('chat')}
-                >
-                  <CompassIcon className="size-3.5" aria-hidden="true" />
-                  Discover rooms
-                </Link>
-              </Button>
+              <div className="mt-3 flex flex-col items-center gap-1.5">
+                <Button asChild variant="outline" size="sm">
+                  <Link
+                    to="/discover"
+                    onClick={() => store.setMobileView('chat')}
+                  >
+                    <CompassIcon className="size-3.5" aria-hidden="true" />
+                    Discover rooms
+                  </Link>
+                </Button>
+                <BetterRiverRoomButton
+                  variant="outline"
+                  size="sm"
+                  testId="rail-join-better-river-room"
+                />
+              </div>
             </div>
           ) : filteredRooms.length === 0 && !roomKeyQuery ? (
             <div className="mx-1 rounded-lg px-3 py-5 text-center">

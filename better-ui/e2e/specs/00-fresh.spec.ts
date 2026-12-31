@@ -16,6 +16,8 @@ test.describe('fresh profile', () => {
     await expect(page.locator('[data-testid="home-empty"]')).toBeVisible()
     await expect(page.locator('[data-testid="home-empty"]')).toContainText('No rooms yet')
     await expect(page.locator('[data-testid="home-create-room"]')).toBeVisible()
+    await expect(page.locator('[data-testid="home-join-better-river-room"]')).toBeVisible()
+    await expect(page.locator('[data-testid="rail-join-better-river-room"]')).toBeVisible()
     await expect(page.locator('[data-testid="connection-status"]')).toHaveAttribute('title', 'Network: Connected')
     await expect(page.locator('[data-testid="rooms-rail"]')).toBeVisible()
 

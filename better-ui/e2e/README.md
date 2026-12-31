@@ -59,7 +59,7 @@ test('...', async ({ app }) => {
 
 | spec | origin | features covered |
 | --- | --- | --- |
-| `00-fresh.spec.ts` | fresh | empty states (home, rail tabs, invites, identities, settings headings); create-room validation + first room + first message |
+| `00-fresh.spec.ts` | fresh | empty states (home, rail tabs, invites, identities, settings headings) incl. visible Better River room CTA; create-room validation + first room + first message |
 | `01-rooms-messages.spec.ts` | main | create-room options (privacy/admission/listed/max members/description), edit room + topic, header/room actions, notifications modal, message send/edit/cancel-edit/reply/react/copy/search/delete, drafts per room |
 | `02-identities.spec.ts` | main | identity menu, Join with code entry, switch-identity modal, export token, create + rename identity, import token (bad-token error, confirm, replace), switch/send/reload persistence, invite kept non-member identity, identities page stats/search/clear/no-results/copy key/room link, Settings → Privacy manage/export |
 | `03-members.spec.ts` | main + visitor | members panel toggle/search, profile modal + copy handle + DM route, invite modal (link/QR/code), invite-code join, deputize, ban cancel/confirm + blocked posting, newcomer waiting prompt + sponsor, confusable rename → member/message impersonation warnings |

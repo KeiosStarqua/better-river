@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Button } from '@better-river/ui/components/button'
 import { useAppStore } from '#/lib/store'
 import { extractRoomKey, extractRoomReference } from '#/components/invites/invite-code'
+import { BetterRiverRoomButton } from '#/components/rooms/better-river-room-button'
 
 export const Route = createFileRoute('/')({
   component: HomePage,
@@ -109,12 +110,23 @@ function HomePage() {
       {store.loaded ? (
         <>
           <p className="max-w-sm text-sm text-text-muted">
-            Create a new room or join one with an invite code. Rooms you are in
-            appear here.
+            New here? Join the Better River room to meet the community, or
+            create your own room and invite people with a code.
           </p>
+          <div className="mt-1 flex w-full max-w-sm flex-col items-center gap-2 rounded-xl border border-border bg-surface/50 px-4 py-4">
+            <p className="text-sm font-semibold text-text">Better River room</p>
+            <p className="text-sm text-text-muted">
+              Chat with other Better River users and see how rooms work.
+            </p>
+            <BetterRiverRoomButton
+              testId="home-join-better-river-room"
+              className="mt-1"
+            />
+          </div>
           <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
             <Button
               type="button"
+              variant="outline"
               onClick={() => store.updateUi({ createRoomOpen: true })}
               data-testid="home-create-room"
             >
