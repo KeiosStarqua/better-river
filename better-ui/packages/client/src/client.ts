@@ -167,6 +167,8 @@ export const bridgeApi = {
     (await connectedBridge()).update_room_topic(roomId, topic),
   updateRoomPinned: async (roomId: string, pinned: boolean) =>
     (await connectedBridge()).update_room_pinned(roomId, pinned),
+  updateRoomOrder: async (roomIds: string[]) =>
+    (await connectedBridge()).update_room_order(roomIds),
   openPublicRoom: async (raw: string) =>
     JSON.parse(await (await connectedBridge()).open_public_room(raw)) as {
       joined: boolean

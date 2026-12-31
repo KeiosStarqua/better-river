@@ -1184,31 +1184,40 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     void acceptInvitationCode(code)
   }, [acceptInvitationCode])
 
-  const reorderRoom = useCallback((roomId: string, direction: 'up' | 'down') => {
-    setRooms((prev) => {
-      const index = prev.findIndex((room) => room.id === roomId)
-      if (index < 0) return prev
-      const target = direction === 'up' ? index - 1 : index + 1
-      if (target < 0 || target >= prev.length) return prev
-      const next = [...prev]
-      const [item] = next.splice(index, 1)
-      next.splice(target, 0, item)
-      return applyPinnedRooms(next)
+  const persistRoomOrder = useCallback((next: Room[]) => {
+    bridgeApi.updateRoomOrder(next.map((room) => room.id)).catch((err) => {
+      toast.error(`Could not save room order: ${errorMessage(err)}`)
+      refresh()
     })
-  }, [])
+  }, [refresh])
+
+  const reorderRoom = useCallback((roomId: string, direction: 'up' | 'down') => {
+    const prev = roomsRef.current
+    const index = prev.findIndex((room) => room.id === roomId)
+    if (index < 0) return
+    const target = direction === 'up' ? index - 1 : index + 1
+    if (target < 0 || target >= prev.length) return
+    const list = [...prev]
+    const [item] = list.splice(index, 1)
+    list.splice(target, 0, item)
+    const next = applyPinnedRooms(list)
+    setRooms(next)
+    persistRoomOrder(next)
+  }, [persistRoomOrder])
 
   const moveRoom = useCallback((roomId: string, toIndex: number) => {
-    setRooms((prev) => {
-      const index = prev.findIndex((room) => room.id === roomId)
-      if (index < 0 || toIndex < 0 || toIndex >= prev.length || index === toIndex) {
-        return prev
-      }
-      const next = [...prev]
-      const [item] = next.splice(index, 1)
-      next.splice(toIndex, 0, item)
-      return applyPinnedRooms(next)
-    })
-  }, [])
+    const prev = roomsRef.current
+    const index = prev.findIndex((room) => room.id === roomId)
+    if (index < 0 || toIndex < 0 || toIndex >= prev.length || index === toIndex) {
+      return
+    }
+    const list = [...prev]
+    const [item] = list.splice(index, 1)
+    list.splice(toIndex, 0, item)
+    const next = applyPinnedRooms(list)
+    setRooms(next)
+    persistRoomOrder(next)
+  }, [persistRoomOrder])
 
   const setNotificationPref = useCallback(
     (roomId: string, level: RoomNotificationPrefs['level']) => {

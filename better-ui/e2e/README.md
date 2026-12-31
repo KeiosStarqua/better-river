@@ -74,9 +74,9 @@ test('...', async ({ app }) => {
 | `08-settings.spec.ts` | main | settings route + About links + translation controls + reconnect, profile save/validation/reload, theme (light/dark/auto) + accent + rail toggle persistence, notifications prefs/room modal/header+rail entry, privacy manage identities + export token clipboard |
 | `09-translation.spec.ts` | main | mocked native Translator/LanguageDetector: engine label, enable/target persistence, incoming translation + Show original, skip own/target-language, dedupe, error + Retry recovery, DM translation, activation-required + Download language pack |
 | `10-mobile.spec.ts` | main (390×844 touch) | mobile nav Rooms/Chat/Members, room open + composer + no horizontal overflow, message action sheet (copy text/link, reply, edit, reactions, delete, backdrop), room long-press actions, full-page nav highlight, mobile DM flow + copy sheet + back buttons |
-| `11-misc.spec.ts` | main + visitor | connection error notice/detail/reload + status pill role=status error, pin/unpin persistence + pinned sorting, move up/down order, leave-room modal (owner warning, cancel, confirm), leave active room redirect, Enter/Shift+Enter composer, Ctrl+F search, rail search, mention popup + inbox mark-all-read, avatar profile/message menu, copy message link + deep-link highlight |
+| `11-misc.spec.ts` | main + visitor | connection error notice/detail/reload + status pill role=status error, pin/unpin persistence + pinned sorting, move up/down order + reload persistence, leave-room modal (owner warning, cancel, confirm), leave active room redirect, Enter/Shift+Enter composer, Ctrl+F search, rail search, mention popup + inbox mark-all-read, avatar profile/message menu, copy message link + deep-link highlight |
 
-Skip/fixme notes live next to the two skipped tests (`05-invites.spec.ts` pending-invitations dead UI, `11-misc.spec.ts` room-order persistence).
+Skip/fixme notes live next to the skipped test (`05-invites.spec.ts` pending-invitations dead UI).
 
 ## App bugs found by the suite
 
@@ -84,10 +84,10 @@ Fixed in this branch:
 - `packages/bridge` `create_room` ignored the `description` input (now sealed/validated in `build_new_room_state`).
 - `parsePreviewMetadata` matched `<title>`/`<meta>` text inside gateway-injected `<script>`/comments (now strips scripts/styles/comments; unit regression test added; e2e title test enabled).
 - Leaving the active room landed on `#/public-room?room=<left id>` because the missing-room redirect fired before navigation completed (leave modal now awaits navigation before clearing the leave guard; e2e enabled).
+- Room reorder (`move up/down`/drag) only mutated React state; now persisted via bridge `update_room_order` in delegate `rooms_meta` `room_order` (e2e enabled).
 
 Open (tests assert what works or are `test.fixme` with the reason):
 - Pending invitations/history UI is dead: `store.invitations`/`invitationCodeRef` are never populated, so `/invites` pending count/cards, accept/decline and history are unreachable; DM invite cards are the only acceptance path.
-- Room reorder (`move up/down`/drag) only mutates React state and is not persisted across reload.
 - DM invite cards: sent cards store only `{sent, personalMessage}` (no target room id/name); inbound cards resolve `roomName` from the recipient's joined rooms, so both fall back to “a room”.
 - Mentions with multi-word auto-generated names (`@First Last`) do not resolve in the bridge/river-core mention parser, so the mentions inbox misses them.
 - Kept identity row in Switch identity may show a generated default nickname instead of the actual room nickname; creating a room while another room is active can leave the new room's identity/header stale until the next snapshot refresh.

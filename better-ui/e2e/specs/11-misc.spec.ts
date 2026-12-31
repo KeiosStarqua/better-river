@@ -177,9 +177,7 @@ test.describe('misc desktop features', () => {
     expect(appErrors(app.errors)).toEqual([])
   })
 
-  // BUG: reorderRoom/moveRoom only mutate React state (no bridge API persists
-  // room order), so a reload resets the rail to the snapshot key order.
-  test.fixme('room move up/down order persists across reload', async ({ app }) => {
+  test('room move up/down order persists across reload', async ({ app }) => {
     const { page } = app
     await createRoom(page, { name: uniqueName('Persist Order A') })
     await createRoom(page, { name: uniqueName('Persist Order B') })
@@ -200,7 +198,7 @@ test.describe('misc desktop features', () => {
 
     await page.reload({ waitUntil: 'domcontentloaded' })
     await waitConnected(page)
-    expect(await roomOrder(page)).toEqual(reordered)
+    await expect.poll(async () => roomOrder(page), { timeout: 20_000 }).toEqual(reordered)
   })
 
   test('leave room modal warns owner, cancel keeps the room, confirm removes it', async ({

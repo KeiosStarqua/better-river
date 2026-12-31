@@ -383,6 +383,7 @@ struct State {
     status: Status,
     error: Option<String>,
     rooms: BTreeMap<[u8; 32], RoomRecord>,
+    room_order: Vec<[u8; 32]>,
     kept: BTreeMap<[u8; 32], Vec<RoomRecord>>,
     current: Option<[u8; 32]>,
     loaded: bool,
@@ -404,6 +405,7 @@ impl Default for State {
             status: Status::Disconnected,
             error: None,
             rooms: BTreeMap::new(),
+            room_order: Vec::new(),
             kept: BTreeMap::new(),
             current: None,
             loaded: false,
@@ -1301,19 +1303,7 @@ async fn load_rooms() {
             STATE.with(|s| {
                 let mut s = s.borrow_mut();
                 s.current = current;
-                // Reorder rooms by room_order where present.
-                if !order.is_empty() {
-                    let mut ordered = BTreeMap::new();
-                    for key in &order {
-                        if let Some(r) = s.rooms.remove(key) {
-                            ordered.insert(*key, r);
-                        }
-                    }
-                    for (k, v) in std::mem::take(&mut s.rooms) {
-                        ordered.entry(k).or_insert(v);
-                    }
-                    s.rooms = ordered;
-                }
+                s.room_order = order;
             });
         }
     }
@@ -3821,7 +3811,7 @@ fn hue_from_id(id: &MemberId) -> u32 {
 }
 
 fn build_snapshot() -> Value {
-    let (status, error, loaded, current, rooms, kept, outbound, read_mentions, join, outbox) =
+    let (status, error, loaded, current, mut rooms, room_order, kept, outbound, read_mentions, join, outbox) =
         STATE.with(|s| {
             let s = s.borrow();
             (
@@ -3830,6 +3820,7 @@ fn build_snapshot() -> Value {
                 s.loaded,
                 s.current,
                 s.rooms.values().cloned().collect::<Vec<_>>(),
+                s.room_order.clone(),
                 s.kept.clone(),
                 s.outbound_dms.clone(),
                 s.read_mentions.clone(),
@@ -3844,6 +3835,13 @@ fn build_snapshot() -> Value {
                 s.outbox.clone(),
             )
         });
+    // Persisted order first; rooms missing from it keep the map order after.
+    rooms.sort_by_key(|r| {
+        room_order
+            .iter()
+            .position(|key| *key == r.owner_vk.to_bytes())
+            .unwrap_or(usize::MAX)
+    });
     let rooms_json: Vec<Value> = rooms
         .iter()
         .map(|r| {
@@ -3938,6 +3936,73 @@ async fn update_room_pinned_inner(room_id: &str, pinned: bool) -> Result<(), Str
         Ok(())
     })?;
     save_room_to_delegate(&owner).await?;
+    notify_change();
+    Ok(())
+}
+
+/// `rooms_meta` with `room_order` replaced, keeping every other field
+/// (`current_room_key`, unknown fields) as stored.
+fn meta_with_room_order(
+    current: Option<&[u8]>,
+    order: &[VerifyingKey],
+) -> Result<Option<Vec<u8>>, String> {
+    use ciborium::Value as CborValue;
+    let wanted = CborValue::serialized(order).map_err(|e| format!("rooms_meta: {e}"))?;
+    let mut entries = match current.filter(|b| !b.is_empty()) {
+        None => Vec::new(),
+        Some(bytes) => match ciborium::de::from_reader::<CborValue, _>(bytes) {
+            Ok(CborValue::Map(entries)) => entries,
+            Ok(_) => return Err("rooms_meta: not a map".into()),
+            Err(e) => return Err(format!("rooms_meta: {e}")),
+        },
+    };
+    match entries
+        .iter_mut()
+        .find(|(k, _)| k.as_text() == Some("room_order"))
+    {
+        Some((_, v)) if *v == wanted => return Ok(None),
+        Some((_, v)) => *v = wanted,
+        None => entries.push((CborValue::Text("room_order".into()), wanted)),
+    }
+    let mut out = Vec::new();
+    ciborium::ser::into_writer(&CborValue::Map(entries), &mut out)
+        .map_err(|e| format!("rooms_meta: {e}"))?;
+    Ok(Some(out))
+}
+
+#[wasm_bindgen]
+pub async fn update_room_order(room_ids: Vec<String>) -> Result<(), JsValue> {
+    update_room_order_inner(room_ids)
+        .await
+        .map_err(|e| JsValue::from_str(&e))
+}
+
+async fn update_room_order_inner(room_ids: Vec<String>) -> Result<(), String> {
+    let mut order: Vec<VerifyingKey> = Vec::new();
+    for room_id in room_ids {
+        let owner = parse_room_id(&room_id)?;
+        let bytes = owner.to_bytes();
+        let known = STATE.with(|s| s.borrow().rooms.contains_key(&bytes));
+        if known && !order.iter().any(|vk| vk.to_bytes() == bytes) {
+            order.push(owner);
+        }
+    }
+    // Keep rooms missing from the caller's list at the end so the stored order
+    // always covers every loaded room.
+    STATE.with(|s| {
+        for key in s.borrow().rooms.keys() {
+            if !order.iter().any(|vk| vk.to_bytes() == *key) {
+                if let Ok(vk) = VerifyingKey::from_bytes(key) {
+                    order.push(vk);
+                }
+            }
+        }
+    });
+    let key = ROOMS_META_KEY;
+    delegate_update(key, 8, |current| meta_with_room_order(current, &order)).await?;
+    STATE.with(|s| {
+        s.borrow_mut().room_order = order.iter().map(|vk| vk.to_bytes()).collect();
+    });
     notify_change();
     Ok(())
 }
