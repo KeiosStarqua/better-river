@@ -24,6 +24,7 @@ import {
   type BridgeViewedRoom,
 } from '@better-river/client'
 import { clampMessageTimes } from './message-time'
+import { NAME_TAKEN_ON_JOIN, nameTakenByAnother } from './name-collision'
 import { installCopySelectionHandler } from './copy-selection'
 import { clearDraftsForRoom, updateDraft } from './drafts'
 import { applyOptimisticReaction, reconcileMessagesByRoom } from './reactions'
@@ -335,10 +336,10 @@ export interface AppStore {
   createRoom: (input: CreateRoomInput) => Promise<string | null>
   updateRoom: (roomId: string, patch: Partial<Room>) => Promise<boolean>
   leaveRoom: (roomId: string) => Promise<boolean>
-  joinRoom: (discoverId: string) => Promise<string | null>
+  joinRoom: (discoverId: string, nickname?: string) => Promise<string | null>
   retryDiscover: () => void
-  acceptInvitation: (invitationId: string) => Promise<string | null>
-  acceptInvitationCode: (code: string) => Promise<string | null>
+  acceptInvitation: (invitationId: string, nickname?: string) => Promise<string | null>
+  acceptInvitationCode: (code: string, nickname?: string) => Promise<string | null>
   declineInvitation: (invitationId: string) => void
   receiveInvitationCode: (code: string) => void
   reorderRoom: (roomId: string, direction: 'up' | 'down') => void
@@ -354,7 +355,7 @@ export interface AppStore {
   switchIdentityForRoom: (roomId: string, identityId: string) => Promise<boolean>
   createIdentity: (displayName?: string) => Promise<string | null>
   inviteIdentity: (identityId: string) => Promise<boolean>
-  renameIdentity: (displayName: string) => Promise<boolean>
+  renameIdentity: (displayName: string) => Promise<string | null>
   exportIdentity: () => Promise<string | null>
   previewIdentityToken: (token: string) => Promise<BridgeIdentityPreview>
   importIdentity: (token: string) => Promise<string | null>
@@ -1073,15 +1074,34 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     return true
   }, [clearRoomSponsorings, refresh])
 
-  const joinRoom = useCallback(async (discoverId: string): Promise<string | null> => {
+  const announceTakenName = useCallback((roomId: string) => {
+    const room = readSnapshot()?.rooms.find((item) => item.id === roomId)
+    if (!room) return
+    const selfMember =
+      room.members.find((member) => member.isSelf) ??
+      room.members.find((member) => member.id === room.selfMemberId)
+    if (!selfMember) return
+    if (nameTakenByAnother(selfMember.displayName, selfMember.id, room.members)) {
+      toast(NAME_TAKEN_ON_JOIN)
+    }
+  }, [])
+
+  const joinRoom = useCallback(async (
+    discoverId: string,
+    nicknameOverride?: string,
+  ): Promise<string | null> => {
     try {
-      const nickname = profileNameForNewRoom(identity)
+      const nickname =
+        nicknameOverride !== undefined
+          ? nicknameOverride.trim()
+          : profileNameForNewRoom(identity)
       const roomId = await bridgeApi.joinPublicRoom(
         discoverId,
         nickname,
         'Joined the room',
       )
       refresh()
+      announceTakenName(roomId)
       activeRoomRef.current = roomId
       setActiveRoomId(roomId)
       return roomId
@@ -1090,7 +1110,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       refresh()
       return null
     }
-  }, [identity.displayName, refresh])
+  }, [announceTakenName, identity.displayName, refresh])
 
   const retryDiscover = useCallback(() => {
     retryDiscoverApi().catch((err) => {
@@ -1098,11 +1118,18 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  const acceptInvitationCode = useCallback(async (code: string): Promise<string | null> => {
+  const acceptInvitationCode = useCallback(async (
+    code: string,
+    nicknameOverride?: string,
+  ): Promise<string | null> => {
     try {
-      const nickname = profileNameForNewRoom(identity)
+      const nickname =
+        nicknameOverride !== undefined
+          ? nicknameOverride.trim()
+          : profileNameForNewRoom(identity)
       const roomId = await bridgeApi.acceptInvitation(code, nickname)
       refresh()
+      announceTakenName(roomId)
       activeRoomRef.current = roomId
       setActiveRoomId(roomId)
       return roomId
@@ -1111,9 +1138,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       refresh()
       return null
     }
-  }, [identity.displayName, refresh])
+  }, [announceTakenName, identity.displayName, refresh])
 
-  const acceptInvitation = useCallback(async (invitationId: string): Promise<string | null> => {
+  const acceptInvitation = useCallback(async (
+    invitationId: string,
+    nickname?: string,
+  ): Promise<string | null> => {
     const code = invitationCodeRef.current[invitationId]
     if (!code) {
       setInvitations((prev) =>
@@ -1121,7 +1151,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       )
       return null
     }
-    const roomId = await acceptInvitationCode(code)
+    const roomId = await acceptInvitationCode(code, nickname)
     setInvitations((prev) =>
       prev.map((item) =>
         item.id === invitationId
@@ -1337,22 +1367,21 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     return runSponsor(roomId, memberId)
   }, [runSponsor])
 
-  const renameIdentity = useCallback(async (displayName: string): Promise<boolean> => {
+  const renameIdentity = useCallback(async (displayName: string): Promise<string | null> => {
     const trimmed = displayName.trim()
-    if (!trimmed) return false
+    if (!trimmed) return 'Display name cannot be empty.'
     const roomId = activeRoomRef.current
     if (!roomId) {
       toast.error('Create or join a room before setting a nickname.')
-      return false
+      return 'Create or join a room before setting a nickname.'
     }
     try {
       await bridgeApi.renameIdentity(roomId, trimmed)
       refresh()
-      return true
+      return null
     } catch (err) {
-      toast.error(`Could not change nickname: ${errorMessage(err)}`)
       refresh()
-      return false
+      return errorMessage(err)
     }
   }, [refresh])
 

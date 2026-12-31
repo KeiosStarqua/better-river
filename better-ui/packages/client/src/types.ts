@@ -29,6 +29,8 @@ export interface Member {
   isBanned?: boolean
   isDeputy?: boolean
   isNewcomer?: boolean
+  /** Short member-ID prefix shown when another current member shares this name. */
+  nameTag?: string | null
   invitedById?: string | null
   presence: MemberPresence
   bio?: string

@@ -39,6 +39,7 @@ import { useAppStore } from '#/lib/store'
 import { useLongPress } from '#/lib/use-long-press'
 import type { Member } from '#/lib/types'
 import { MemberAvatar } from './member-avatar'
+import { MemberIdTag } from './member-id-tag'
 import { NewcomerMarker } from './newcomer-marker'
 import { NewcomersWaiting, type WaitingRow } from './newcomers-waiting'
 import { RoleBadges } from './role-badges'
@@ -128,6 +129,13 @@ const MemberRow = memo(function MemberRow({
             >
               {member.displayName}
             </span>
+            {member.nameTag ? (
+              <MemberIdTag
+                testId="member-list-id-tag"
+                name={member.displayName}
+                tag={member.nameTag}
+              />
+            ) : null}
             <RoleBadges
               isOwner={member.isOwner}
               isDeputy={member.isDeputy}

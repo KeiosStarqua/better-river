@@ -6,6 +6,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@better-river/ui/components/tooltip'
+import { MemberIdTag } from '#/components/members/member-id-tag'
 import { avatarStyle, initials } from '#/lib/format'
 import { useAppStore } from '#/lib/store'
 import type { Member } from '#/lib/types'
@@ -71,7 +72,16 @@ export function DmHeader({ member, backRoomId }: DmHeaderProps) {
 
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
-          <h1 className="truncate text-sm font-semibold text-text">{member.displayName}</h1>
+          <h1 className="flex min-w-0 items-baseline gap-1.5 text-sm font-semibold text-text">
+            <span className="truncate">{member.displayName}</span>
+            {member.nameTag ? (
+              <MemberIdTag
+                testId="dm-header-id-tag"
+                name={member.displayName}
+                tag={member.nameTag}
+              />
+            ) : null}
+          </h1>
           <span className="truncate text-xs text-text-muted">@{member.shortHandle}</span>
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">

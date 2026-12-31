@@ -19,6 +19,7 @@ export interface MentionTarget {
   displayName: string
   nickname?: string
   shortHandle?: string
+  nameTag?: string | null
 }
 
 export interface MarkdownProps {
@@ -86,12 +87,30 @@ function renderPlainText(text: string, keyPrefix: string, ctx: InlineContext): R
           className="mx-px inline rounded bg-accent-soft px-1 py-0 font-medium text-link transition-colors hover:text-link-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           {label}
+          {member.nameTag ? (
+            <span
+              data-testid="mention-chip-id-tag"
+              className="font-mono text-[0.85em] font-normal text-text-muted"
+            >
+              {' · '}
+              {member.nameTag}
+            </span>
+          ) : null}
         </button>,
       )
     } else {
       out.push(
         <span key={key} className="rounded bg-accent-soft px-1 py-0 font-medium text-link">
           {label}
+          {member?.nameTag ? (
+            <span
+              data-testid="mention-chip-id-tag"
+              className="font-mono text-[0.85em] font-normal text-text-muted"
+            >
+              {' · '}
+              {member.nameTag}
+            </span>
+          ) : null}
         </span>,
       )
     }

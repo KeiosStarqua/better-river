@@ -13,6 +13,7 @@ import {
   XIcon,
 } from '@phosphor-icons/react'
 import { cn } from '@better-river/ui/lib/utils'
+import { MemberIdTag } from '#/components/members/member-id-tag'
 import { avatarStyle, initials } from '#/lib/format'
 import { draftKey, useAppStore } from '#/lib/store'
 import { useDraft } from '#/lib/drafts'
@@ -238,36 +239,60 @@ export function MessageInput({
               aria-label="Mention suggestions"
               className="absolute bottom-full left-0 z-30 mb-2 w-72 max-w-[calc(100%-0.5rem)] overflow-hidden rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md"
             >
-              {mentionCandidates.map((member, index) => (
-                <button
-                  key={member.id}
-                  type="button"
-                  role="option"
-                  aria-selected={index === selectedIndex}
-                  data-testid="mention-suggestion"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onMouseEnter={() => setMentionIndex(index)}
-                  onClick={() => insertMention(member)}
-                  className={cn(
-                    'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors',
-                    index === selectedIndex ? 'bg-surface-hover text-text' : 'text-text-secondary',
-                  )}
-                >
-                  <span
-                    aria-hidden="true"
-                    className="flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold"
-                    style={avatarStyle(member.avatarHue)}
+              {mentionCandidates.map((member, index) => {
+                const duplicateName =
+                  !member.nameTag &&
+                  mentionCandidates.some(
+                    (other) =>
+                      other.id !== member.id &&
+                      other.displayName.toLowerCase() === member.displayName.toLowerCase(),
+                  )
+                return (
+                  <button
+                    key={member.id}
+                    type="button"
+                    role="option"
+                    aria-selected={index === selectedIndex}
+                    data-testid="mention-suggestion"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setMentionIndex(index)}
+                    onClick={() => insertMention(member)}
+                    className={cn(
+                      'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors',
+                      index === selectedIndex ? 'bg-surface-hover text-text' : 'text-text-secondary',
+                    )}
                   >
-                    {initials(member.displayName)}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate font-medium">
-                    {member.displayName}
-                  </span>
-                  <span className="shrink-0 truncate text-xs text-text-muted">
-                    @{member.shortHandle}
-                  </span>
-                </button>
-              ))}
+                    <span
+                      aria-hidden="true"
+                      className="flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold"
+                      style={avatarStyle(member.avatarHue)}
+                    >
+                      {initials(member.displayName)}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate font-medium">
+                      {member.displayName}
+                    </span>
+                    {member.nameTag ? (
+                      <MemberIdTag
+                        testId="mention-option-id-tag"
+                        name={member.displayName}
+                        tag={member.nameTag}
+                      />
+                    ) : duplicateName ? (
+                      <span
+                        className="shrink-0 truncate font-mono text-[12px] text-text-muted"
+                        title="Member ID (shown because another member shares this name)"
+                      >
+                        {member.id}
+                      </span>
+                    ) : (
+                      <span className="shrink-0 truncate text-xs text-text-muted">
+                        @{member.shortHandle}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
             </div>
           )}
 

@@ -20,7 +20,9 @@ import {
 } from '@better-river/ui/components/dialog'
 import { formatDateTime } from '#/lib/format'
 import { IMPERSONATION_WARNING_GLYPH, warningForMember } from '#/lib/confusable'
+import { tagReason } from '#/lib/name-collision'
 import { sponsorContext, sponsorModeFor } from '#/lib/sponsor'
+import { MemberIdTag } from './member-id-tag'
 import { useAppStore } from '#/lib/store'
 import type { Member } from '#/lib/types'
 import { toast } from 'sonner'
@@ -136,6 +138,13 @@ export function MemberInfoModal() {
           <div className="flex min-w-0 flex-col items-center gap-1">
             <DialogTitle className="flex flex-wrap items-center justify-center gap-1.5 text-lg font-semibold leading-tight text-text">
               <span className="min-w-0 break-words">{member.displayName}</span>
+              {member.nameTag ? (
+                <MemberIdTag
+                  testId="member-info-title-id-tag"
+                  name={member.displayName}
+                  tag={member.nameTag}
+                />
+              ) : null}
               {member.isOwner ? (
                 <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-warning-bg px-2 py-0.5 text-[12px] font-medium text-warning-text">
                   <CrownIcon className="size-3" weight="fill" aria-hidden="true" />
@@ -221,6 +230,23 @@ export function MemberInfoModal() {
               @{member.shortHandle}
             </dd>
           </div>
+          {member.nameTag ? (
+            <div
+              data-testid="member-info-id-tag"
+              className="flex items-start justify-between gap-3"
+            >
+              <dt className="shrink-0 text-text-muted">Shown as</dt>
+              <dd className="min-w-0 text-right text-text-secondary">
+                <span>{member.displayName}</span>
+                <MemberIdTag
+                  testId="member-info-id-tag-value"
+                  name={member.displayName}
+                  tag={member.nameTag}
+                />
+                , {tagReason(member.displayName)} The tag is the start of the member ID.
+              </dd>
+            </div>
+          ) : null}
           {inviter ? (
             <div className="flex items-center justify-between gap-3">
               <dt className="text-text-muted">Invited by</dt>

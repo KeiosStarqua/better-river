@@ -387,82 +387,8 @@ fn candidate_identity_record(
     None
 }
 
-fn contains_hidden_or_emoji(name: &str) -> bool {
-    name.chars().any(|c| {
-        let u = u32::from(c);
-        matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
-            || matches!(u,
-                0x00AD | 0x034F | 0x061C | 0x180E | 0xFE00..=0xFE0F | 0xE0100..=0xE01EF
-                | 0x1F000..=0x1FAFF | 0x2600..=0x27BF | 0x2190..=0x21FF | 0x2300..=0x23FF
-                | 0x2B00..=0x2BFF)
-            || c.is_control()
-    })
-}
-
-fn fold_confusable_char(c: char) -> char {
-    match c {
-        'а' | 'α' => 'a',
-        'в' | 'β' => 'b',
-        'е' | 'ε' => 'e',
-        'к' | 'κ' => 'k',
-        'м' => 'm',
-        'н' => 'h',
-        'о' | 'ο' => 'o',
-        'р' | 'ρ' => 'p',
-        'с' => 'c',
-        'т' | 'τ' => 't',
-        'у' | 'υ' => 'y',
-        'х' | 'χ' => 'x',
-        'і' | 'ι' => 'i',
-        'ј' => 'j',
-        'ѕ' => 's',
-        'ԁ' => 'd',
-        'һ' => 'h',
-        'ԛ' => 'q',
-        'ԝ' => 'w',
-        '0' => 'o',
-        '1' => 'l',
-        '5' => 's',
-        other => other,
-    }
-}
-
-fn normalized_name(name: &str) -> String {
-    let folded: String = name
-        .chars()
-        .flat_map(|c| c.to_lowercase())
-        .map(fold_confusable_char)
-        .filter(|c| c.is_alphanumeric())
-        .collect();
-    folded.replace("rn", "m")
-}
-
 fn name_taken(room: &RoomRecord, name: &str, except: Option<MemberId>) -> bool {
-    let target = normalized_name(name);
-    if target.is_empty() {
-        return false;
-    }
-    let secrets = room.secrets();
-    let owner_id = MemberId::from(&room.owner_vk);
-    if except != Some(owner_id) {
-        if let Some(existing) = nickname_display(&room.room_state, &secrets, &owner_id) {
-            if normalized_name(&existing) == target {
-                return true;
-            }
-        }
-    }
-    for member in &room.room_state.members.members {
-        let id = member.member.id();
-        if except == Some(id) {
-            continue;
-        }
-        if let Some(existing) = nickname_display(&room.room_state, &secrets, &id) {
-            if normalized_name(&existing) == target {
-                return true;
-            }
-        }
-    }
-    false
+    crate::names::name_refused_in_state(&room.room_state, &room.secrets(), name, except)
 }
 
 fn validate_name(room: &RoomRecord, name: &str, except: Option<MemberId>) -> Result<String, String> {
@@ -470,7 +396,7 @@ fn validate_name(room: &RoomRecord, name: &str, except: Option<MemberId>) -> Res
     if trimmed.is_empty() {
         return Err("Enter a name.".into());
     }
-    if contains_hidden_or_emoji(&trimmed) {
+    if crate::names::contains_hidden_chars(&trimmed) {
         return Err(EMOJI_REJECTION.into());
     }
     if let Some(reason) =
@@ -1395,7 +1321,10 @@ mod tests {
 
     #[test]
     fn name_normalization_ignores_case_and_spaces() {
-        assert_eq!(normalized_name(" Alice  Smith "), "alicesmith");
+        assert!(crate::names::folds_collide(
+            &crate::names::fold_name("Alice Smith"),
+            &crate::names::fold_name("  alice  smith "),
+        ));
     }
 
     #[test]

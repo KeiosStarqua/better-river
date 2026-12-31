@@ -11,10 +11,22 @@ import {
   UsersIcon,
 } from '@phosphor-icons/react'
 import { Button } from '@better-river/ui/components/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@better-river/ui/components/dialog'
+import { Input } from '@better-river/ui/components/input'
+import { Label } from '@better-river/ui/components/label'
 import { toast } from 'sonner'
 import { MessageList } from '#/components/conversation/message-list'
 import { MemberAvatar } from '#/components/members/member-avatar'
+import { MemberIdTag } from '#/components/members/member-id-tag'
 import { RoleBadges } from '#/components/members/role-badges'
+import { NAME_TAKEN_REFUSAL, nameRefused } from '#/lib/name-collision'
 import { copyToClipboard } from '#/components/members/clipboard'
 import { useAppStore } from '#/lib/store'
 import type { BridgeViewedStatus } from '#/lib/types'
@@ -82,6 +94,9 @@ function PublicRoomPage() {
     setMobileView,
   } = store
   const [joining, setJoining] = useState(false)
+  const [nicknameOpen, setNicknameOpen] = useState(false)
+  const [nickname, setNickname] = useState('')
+  const [nicknameError, setNicknameError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!roomParam) return
@@ -122,11 +137,28 @@ function PublicRoomPage() {
       join && viewedRoom && join.ownerId === viewedRoom.ownerId ? join.phase : null
     const joinLabel = joinPhase === 'solving' ? 'Proving work…' : 'Joining…'
 
+    const openJoinPrompt = () => {
+      if (!viewedRoom?.ownerId) return
+      const current = store.identity.displayName.trim()
+      const fallback = ['You', 'Not signed in', 'unknown', 'Member'].includes(current)
+        ? ''
+        : current
+      setNickname(fallback)
+      setNicknameError(null)
+      setNicknameOpen(true)
+    }
+
     const handleJoin = async () => {
       if (joining || !viewedRoom?.ownerId) return
+      const chosen = nickname.trim()
+      if (chosen && nameRefused(chosen, null, room.members)) {
+        setNicknameError(NAME_TAKEN_REFUSAL)
+        return
+      }
       setJoining(true)
-      const roomId = await joinRoom(viewedRoom.ownerId)
+      const roomId = await joinRoom(viewedRoom.ownerId, chosen)
       if (roomId) {
+        setNicknameOpen(false)
         store.selectRoom(roomId)
         store.setMobileView('chat')
         toast.success(`Joined ${room.name}`)
@@ -134,6 +166,7 @@ function PublicRoomPage() {
         return
       }
       setJoining(false)
+      setNicknameError('Could not join this room. Try another display name or try again.')
     }
 
     return (
@@ -232,6 +265,13 @@ function PublicRoomPage() {
                       <span className="truncate text-sm text-text">
                         {member.displayName}
                       </span>
+                      {member.nameTag ? (
+                        <MemberIdTag
+                          testId="viewed-member-id-tag"
+                          name={member.displayName}
+                          tag={member.nameTag}
+                        />
+                      ) : null}
                       <RoleBadges
                         isOwner={member.isOwner}
                         isDeputy={member.isDeputy}
@@ -260,7 +300,7 @@ function PublicRoomPage() {
               disabled={joining}
               aria-busy={joining || undefined}
               data-testid="viewed-room-join"
-              onClick={() => void handleJoin()}
+              onClick={() => openJoinPrompt()}
             >
               {joining ? (
                 <SpinnerGapIcon className="size-4 animate-spin" aria-hidden="true" />
@@ -276,6 +316,90 @@ function PublicRoomPage() {
             </p>
           )}
         </div>
+
+        <Dialog
+          open={nicknameOpen}
+          onOpenChange={(next) => {
+            if (!next && !joining) {
+              setNicknameOpen(false)
+              setNicknameError(null)
+            }
+          }}
+        >
+          <DialogContent
+            className="sm:max-w-md"
+            data-testid="viewed-room-nickname-modal"
+          >
+            <DialogHeader>
+              <DialogTitle>Join {room.name}</DialogTitle>
+              <DialogDescription>
+                Choose the display name others will see in this room.
+              </DialogDescription>
+            </DialogHeader>
+            <form
+              className="space-y-2"
+              onSubmit={(event) => {
+                event.preventDefault()
+                void handleJoin()
+              }}
+            >
+              <Label htmlFor="viewed-room-nickname-input">Display name</Label>
+              <Input
+                id="viewed-room-nickname-input"
+                data-testid="viewed-room-nickname-input"
+                value={nickname}
+                autoFocus
+                onChange={(event) => {
+                  const value = event.target.value
+                  setNickname(value)
+                  setNicknameError(null)
+                  if (value.trim() && nameRefused(value.trim(), null, room.members)) {
+                    setNicknameError(NAME_TAKEN_REFUSAL)
+                  }
+                }}
+                aria-invalid={Boolean(nicknameError)}
+                aria-describedby={nicknameError ? 'viewed-room-nickname-error' : undefined}
+                placeholder="Leave blank for a generated name"
+              />
+              {nicknameError ? (
+                <p
+                  id="viewed-room-nickname-error"
+                  role="alert"
+                  className="text-xs text-danger-text"
+                  data-testid="viewed-room-nickname-error"
+                >
+                  {nicknameError}
+                </p>
+              ) : null}
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={joining}
+                  onClick={() => {
+                    setNicknameOpen(false)
+                    setNicknameError(null)
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={
+                    joining ||
+                    Boolean(
+                      nickname.trim() &&
+                        nameRefused(nickname.trim(), null, room.members),
+                    )
+                  }
+                  data-testid="viewed-room-nickname-submit"
+                >
+                  {joining ? joinLabel : 'Join'}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
       </div>
     )
   }

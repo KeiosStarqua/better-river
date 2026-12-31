@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import {
@@ -16,6 +17,8 @@ import {
   DialogTitle,
 } from '@better-river/ui/components/dialog'
 import { Button } from '@better-river/ui/components/button'
+import { Input } from '@better-river/ui/components/input'
+import { Label } from '@better-river/ui/components/label'
 import { useAppStore } from '#/lib/store'
 import { avatarStyle, compactNumber, formatRelative, hueForName, initials } from '#/lib/format'
 import { copyText } from './clipboard'
@@ -24,6 +27,12 @@ export function ReceiveInvitationModal() {
   const store = useAppStore()
   const navigate = useNavigate()
   const invitation = store.ui.receiveInvitation
+  const currentName = store.identity.displayName.trim()
+  const [nickname, setNickname] = useState(() =>
+    currentName && !['You', 'Not signed in', 'unknown', 'Member'].includes(currentName)
+      ? currentName
+      : '',
+  )
   if (!invitation) return null
 
   function close() {
@@ -32,7 +41,7 @@ export function ReceiveInvitationModal() {
 
   async function handleAccept() {
     if (!invitation) return
-    const roomId = await store.acceptInvitation(invitation.id)
+    const roomId = await store.acceptInvitation(invitation.id, nickname.trim())
     if (!roomId) return
     store.updateUi({ receiveInvitation: null })
     store.selectRoom(roomId)
@@ -93,6 +102,19 @@ export function ReceiveInvitationModal() {
             <p className="min-w-0 flex-1 text-sm text-text-muted">
               Invited by <span className="font-medium text-text">{invitation.inviterName}</span>
             </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="receive-invitation-nickname" className="text-xs text-text-muted">
+              Your display name in this room
+            </Label>
+            <Input
+              id="receive-invitation-nickname"
+              data-testid="receive-invitation-nickname"
+              value={nickname}
+              onChange={(event) => setNickname(event.target.value)}
+              placeholder="Leave blank for a generated name"
+            />
           </div>
 
           <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface/50 py-1.5 pr-1.5 pl-3">

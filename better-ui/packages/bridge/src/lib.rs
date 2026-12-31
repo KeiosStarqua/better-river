@@ -9,6 +9,7 @@ mod archive;
 mod dm_ext;
 mod identity;
 mod moderation;
+mod names;
 mod nickname;
 mod private;
 mod public_room;
@@ -2507,11 +2508,17 @@ async fn join_public_room_inner(
     }
     let params = ChatRoomParametersV1 { owner };
     let mut rng = rand::thread_rng();
+    let empty_secrets: HashMap<u32, [u8; 32]> = HashMap::new();
+    if let Some(chosen) = requested_nickname.as_deref() {
+        if names::name_refused_in_state(&state, &empty_secrets, chosen, None) {
+            return Err(names::NAME_TAKEN_REFUSAL.into());
+        }
+    }
     let mut signing_key = SigningKey::generate(&mut rng);
     if requested_nickname.is_none() {
         for _ in 0..32 {
             let candidate = nickname::generate_default_nickname(&signing_key.verifying_key());
-            if !nickname_used(&state, &candidate) {
+            if !names::name_refused_in_state(&state, &empty_secrets, &candidate, None) {
                 break;
             }
             signing_key = SigningKey::generate(&mut rng);
@@ -2521,6 +2528,9 @@ async fn join_public_room_inner(
     let member_id = MemberId::from(&member_vk);
     let nickname =
         requested_nickname.unwrap_or_else(|| nickname::generate_default_nickname(&member_vk));
+    if names::name_refused_in_state(&state, &empty_secrets, &nickname, None) {
+        return Err(names::NAME_TAKEN_REFUSAL.into());
+    }
     let req = match admission_status(&state, &params, &member_vk, None, now_system_time()) {
         AdmissionStatus::NeedsAdmission {
             requirements: AdmissionRequirements::Open { pow: Some(req), .. },
@@ -3114,6 +3124,16 @@ async fn accept_invitation_inner(code: String, nickname: String) -> Result<Strin
         }
     };
     private::refuse_banned_sender(&room_state, &owner_vk, &self_vk)?;
+    let invitation_secret_map: HashMap<u32, [u8; 32]> =
+        invitation.room_secrets.iter().copied().collect();
+    if names::name_refused_in_state(
+        &room_state,
+        &invitation_secret_map,
+        &nickname,
+        Some(self_id),
+    ) {
+        return Err(names::NAME_TAKEN_REFUSAL.into());
+    }
 
     let current_member_ids: std::collections::HashSet<MemberId> = room_state
         .members
@@ -3263,32 +3283,7 @@ fn nickname_display(
     secrets: &HashMap<u32, [u8; 32]>,
     member_id: &MemberId,
 ) -> Option<String> {
-    let record = state.member_info.canonical(*member_id)?;
-    match river_core::ecies::unseal_bytes_with_secrets(
-        &record.member_info.preferred_nickname,
-        secrets,
-    ) {
-        Ok(bytes) => Some(String::from_utf8_lossy(&bytes).to_string()),
-        Err(_) => Some(record.member_info.preferred_nickname.to_string_lossy()),
-    }
-}
-
-fn nickname_used(state: &ChatRoomStateV1, name: &str) -> bool {
-    let target = name.trim().to_lowercase();
-    let secrets = HashMap::new();
-    let owner_id = state.configuration.configuration.owner_member_id;
-    std::iter::once(owner_id)
-        .chain(
-            state
-                .member_info
-                .member_info
-                .iter()
-                .map(|i| i.member_info.member_id),
-        )
-        .any(|id| {
-            nickname_display(state, &secrets, &id)
-                .is_some_and(|existing| existing.trim().to_lowercase() == target)
-        })
+    names::display_nickname(state, secrets, member_id)
 }
 
 /// Best-effort plain preview text of a message (for reply snapshots).
@@ -3476,6 +3471,7 @@ fn build_room_json(
     use river_core::room_state::content::*;
     let state = &record.room_state;
     let secrets = record.secrets();
+    let name_tags = names::name_tags(state, &secrets);
     let config = &state.configuration.configuration;
 
     let name = match river_core::ecies::unseal_bytes_with_secrets(&config.display.name, &secrets) {
@@ -3549,6 +3545,7 @@ fn build_room_json(
             "isBanned": false,
             "isDeputy": false,
             "isNewcomer": false,
+            "nameTag": name_tags.get(&owner_id),
             "invitedById": null,
             "presence": "online",
             "joinedAt": 0,
@@ -3569,6 +3566,7 @@ fn build_room_json(
                 "isBanned": false,
                 "isDeputy": deputy_ids.contains(&id),
                 "isNewcomer": false,
+                "nameTag": name_tags.get(&id),
                 "invitedById": member_id_string(&member.member.invited_by),
                 "presence": "online",
                 "joinedAt": 0,
@@ -3605,6 +3603,7 @@ fn build_room_json(
             "isBanned": false,
             "isDeputy": false,
             "isNewcomer": true,
+            "nameTag": name_tags.get(&id),
             "invitedById": null,
             "presence": "online",
             "joinedAt": 0,

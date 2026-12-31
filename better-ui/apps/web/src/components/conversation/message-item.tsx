@@ -38,6 +38,7 @@ import { useMessageTranslation } from '#/lib/translation'
 import { useLongPress } from '#/lib/use-long-press'
 import type { SponsorMode, SponsorPhase } from '#/lib/sponsor'
 import type { Member, Message } from '#/lib/types'
+import { MemberIdTag } from '#/components/members/member-id-tag'
 import { NewcomerMarker } from '#/components/members/newcomer-marker'
 import { RoleBadges } from '#/components/members/role-badges'
 import { copyToClipboard } from './clipboard'
@@ -360,6 +361,13 @@ function ChatMessageItem({
         {!grouped && (
           <div className="flex flex-wrap items-baseline gap-x-2">
             <span className="text-sm font-semibold text-text">{message.authorName}</span>
+            {author?.nameTag ? (
+              <MemberIdTag
+                testId="message-author-id-tag"
+                name={message.authorName}
+                tag={author.nameTag}
+              />
+            ) : null}
             <RoleBadges
               isOwner={author?.isOwner}
               isDeputy={author?.isDeputy}

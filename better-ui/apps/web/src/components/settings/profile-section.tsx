@@ -5,6 +5,7 @@ import { Button } from '@better-river/ui/components/button'
 import { Input } from '@better-river/ui/components/input'
 import { Label } from '@better-river/ui/components/label'
 import { MemberAvatar } from '#/components/members/member-avatar'
+import { NAME_TAKEN_REFUSAL, nameRefused } from '#/lib/name-collision'
 import { useAppStore } from '#/lib/store'
 import { toast } from 'sonner'
 import { SectionCard } from './section-card'
@@ -19,6 +20,16 @@ export function ProfileSection() {
     setError(null)
   }, [store.identity.id, store.identity.displayName])
 
+  const activeRoom = store.rooms.find((room) => room.id === store.activeRoomId)
+  const activeMembers = store.activeRoomId
+    ? (store.membersByRoom[store.activeRoomId] ?? [])
+    : []
+  const trimmedName = displayName.trim()
+  const liveTaken =
+    trimmedName.length > 0 &&
+    nameRefused(trimmedName, store.identity.id, activeMembers)
+  const shownError = liveTaken ? NAME_TAKEN_REFUSAL : error
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
     const value = displayName.trim()
@@ -26,17 +37,19 @@ export function ProfileSection() {
       setError('Display name cannot be empty.')
       return
     }
+    if (liveTaken) {
+      setError(NAME_TAKEN_REFUSAL)
+      return
+    }
     setError(null)
-    const ok = await store.renameIdentity(value)
-    if (!ok) {
-      setError('Could not update display name. Check the name and try again.')
+    const err = await store.renameIdentity(value)
+    if (err) {
+      setError(err)
       return
     }
     setDisplayName(value)
     toast.success('Display name updated')
   }
-
-  const activeRoom = store.rooms.find((room) => room.id === store.activeRoomId)
   return (
     <SectionCard
       id="profile"
@@ -87,8 +100,8 @@ export function ProfileSection() {
               setDisplayName(event.target.value)
               if (error) setError(null)
             }}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? 'settings-display-name-error' : undefined}
+            aria-invalid={shownError ? true : undefined}
+            aria-describedby={shownError ? 'settings-display-name-error' : undefined}
             data-testid="settings-display-name-input"
             className="sm:flex-1"
           />
@@ -100,13 +113,14 @@ export function ProfileSection() {
             Save
           </Button>
         </div>
-        {error ? (
+        {shownError ? (
           <p
             id="settings-display-name-error"
+            data-testid="nickname-taken-error"
             role="alert"
             className="text-xs text-danger-text"
           >
-            {error}
+            {shownError}
           </p>
         ) : null}
         <p className="text-xs text-text-muted">

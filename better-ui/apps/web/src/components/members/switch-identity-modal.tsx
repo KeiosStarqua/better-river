@@ -21,6 +21,7 @@ import { Label } from '@better-river/ui/components/label'
 import { Separator } from '@better-river/ui/components/separator'
 import { Textarea } from '@better-river/ui/components/textarea'
 import { cn } from '@better-river/ui/lib/utils'
+import { NAME_TAKEN_REFUSAL, nameRefused } from '#/lib/name-collision'
 import { useAppStore } from '#/lib/store'
 import type { BridgeIdentityPreview } from '#/lib/types'
 import { toast } from 'sonner'
@@ -85,6 +86,18 @@ export function SwitchIdentityModal() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, store.identity.id])
 
+  const activeMembers = store.activeRoomId
+    ? (store.membersByRoom[store.activeRoomId] ?? [])
+    : []
+  const liveRenameTaken =
+    renameValue.trim().length > 0 &&
+    nameRefused(renameValue.trim(), store.identity.id, activeMembers)
+  const liveCreateTaken =
+    newName.trim().length > 0 &&
+    nameRefused(newName.trim(), null, activeMembers)
+  const shownRenameError = liveRenameTaken ? NAME_TAKEN_REFUSAL : renameError
+  const shownCreateError = liveCreateTaken ? NAME_TAKEN_REFUSAL : newNameError
+
   const close = () => store.updateUi({ switchIdentityOpen: false })
 
   const handleSwitch = async (identityId: string, displayName: string) => {
@@ -111,12 +124,16 @@ export function SwitchIdentityModal() {
       setRenameError('Display name cannot be empty.')
       return
     }
+    if (liveRenameTaken) {
+      setRenameError(NAME_TAKEN_REFUSAL)
+      return
+    }
     setRenameError(null)
     setBusy('rename')
-    const ok = await store.renameIdentity(value)
+    const err = await store.renameIdentity(value)
     setBusy(null)
-    if (!ok) {
-      setRenameError('Could not rename this identity.')
+    if (err) {
+      setRenameError(err)
       return
     }
     setRenameValue(value)
@@ -126,6 +143,10 @@ export function SwitchIdentityModal() {
   const handleCreate = async (event: FormEvent) => {
     event.preventDefault()
     const value = newName.trim()
+    if (value && nameRefused(value, null, activeMembers)) {
+      setNewNameError(NAME_TAKEN_REFUSAL)
+      return
+    }
     setNewNameError(null)
     setBusy('create')
     const created = await store.createIdentity(value || undefined)
@@ -309,8 +330,8 @@ export function SwitchIdentityModal() {
                   setRenameValue(event.target.value)
                   if (renameError) setRenameError(null)
                 }}
-                aria-invalid={renameError ? true : undefined}
-                aria-describedby={renameError ? 'rename-identity-error' : undefined}
+                aria-invalid={shownRenameError ? true : undefined}
+                aria-describedby={shownRenameError ? 'rename-identity-error' : undefined}
                 data-testid="rename-identity-input"
                 className="sm:flex-1"
               />
@@ -323,13 +344,14 @@ export function SwitchIdentityModal() {
                 Save
               </Button>
             </div>
-            {renameError ? (
+            {shownRenameError ? (
               <p
                 id="rename-identity-error"
+                data-testid="rename-identity-taken-error"
                 role="alert"
                 className="text-xs text-danger-text"
               >
-                {renameError}
+                {shownRenameError}
               </p>
             ) : null}
           </form>
@@ -355,8 +377,8 @@ export function SwitchIdentityModal() {
                   if (newNameError) setNewNameError(null)
                 }}
                 placeholder="Leave blank for a generated name"
-                aria-invalid={newNameError ? true : undefined}
-                aria-describedby={newNameError ? 'new-identity-error' : undefined}
+                aria-invalid={shownCreateError ? true : undefined}
+                aria-describedby={shownCreateError ? 'new-identity-error' : undefined}
                 data-testid="new-identity-name-input"
                 className="sm:flex-1"
               />
@@ -371,13 +393,14 @@ export function SwitchIdentityModal() {
                 Create
               </Button>
             </div>
-            {newNameError ? (
+            {shownCreateError ? (
               <p
                 id="new-identity-error"
+                data-testid="new-identity-taken-error"
                 role="alert"
                 className="text-xs text-danger-text"
               >
-                {newNameError}
+                {shownCreateError}
               </p>
             ) : null}
             <p className="text-xs text-text-muted">
