@@ -1236,13 +1236,78 @@ pub fn disconnect() {
     set_status(Status::Disconnected, None);
 }
 
+/// localStorage keys for the per-install delegate registration cipher/nonce
+/// (base58-encoded), same names the Dioxus client uses.
+const CHAT_DELEGATE_CIPHER_KEY: &str = "river_chat_delegate_cipher_v1";
+const CHAT_DELEGATE_NONCE_KEY: &str = "river_chat_delegate_nonce_v1";
+
+/// Per-install random cipher/nonce for delegate registration.
+///
+/// Registering with an all-zero (or stdlib's old world-known) cipher encrypts
+/// the node's delegate secrets with a public key on nodes that honor the
+/// client-supplied value. Keep the material stable across reconnects so those
+/// nodes can still decrypt what they stored: persisted in localStorage when
+/// available, page-stable in memory in the opaque-origin gateway iframe.
+fn chat_delegate_cipher_material() -> ([u8; 32], [u8; 24]) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        if let Some(material) = load_persisted_cipher_material() {
+            return material;
+        }
+    }
+    let (cipher, nonce) = in_memory_cipher_material();
+    #[cfg(target_arch = "wasm32")]
+    persist_cipher_material(&cipher, &nonce);
+    (cipher, nonce)
+}
+
+thread_local! {
+    static IN_MEMORY_CIPHER_MATERIAL: RefCell<Option<([u8; 32], [u8; 24])>> =
+        const { RefCell::new(None) };
+}
+
+fn in_memory_cipher_material() -> ([u8; 32], [u8; 24]) {
+    IN_MEMORY_CIPHER_MATERIAL
+        .with(|cell| *cell.borrow_mut().get_or_insert_with(generate_cipher_material))
+}
+
+fn generate_cipher_material() -> ([u8; 32], [u8; 24]) {
+    use rand::RngCore;
+    let mut cipher = [0u8; 32];
+    let mut nonce = [0u8; 24];
+    let mut rng = rand::rngs::OsRng;
+    rng.fill_bytes(&mut cipher);
+    rng.fill_bytes(&mut nonce);
+    (cipher, nonce)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn load_persisted_cipher_material() -> Option<([u8; 32], [u8; 24])> {
+    let storage = web_sys::window()?.local_storage().ok()??;
+    let cipher_b58 = storage.get_item(CHAT_DELEGATE_CIPHER_KEY).ok()??;
+    let nonce_b58 = storage.get_item(CHAT_DELEGATE_NONCE_KEY).ok()??;
+    let cipher: [u8; 32] = bs58::decode(&cipher_b58).into_vec().ok()?.try_into().ok()?;
+    let nonce: [u8; 24] = bs58::decode(&nonce_b58).into_vec().ok()?.try_into().ok()?;
+    Some((cipher, nonce))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn persist_cipher_material(cipher: &[u8; 32], nonce: &[u8; 24]) {
+    let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok()).flatten() else {
+        return;
+    };
+    let _ = storage.set_item(CHAT_DELEGATE_CIPHER_KEY, &bs58::encode(cipher).into_string());
+    let _ = storage.set_item(CHAT_DELEGATE_NONCE_KEY, &bs58::encode(nonce).into_string());
+}
+
 async fn register_delegate() -> Result<(), String> {
     let (tx, rx) = oneshot::channel();
     REGISTER_ACK.with(|a| *a.borrow_mut() = Some(tx));
+    let (cipher, nonce) = chat_delegate_cipher_material();
     let req = ClientRequest::DelegateOp(DelegateRequest::RegisterDelegate {
         delegate: delegate_container(),
-        cipher: [0u8; 32],
-        nonce: [0u8; 24],
+        cipher,
+        nonce,
     });
     send_request(req).await?;
     match wait_timeout(rx, 15_000).await {
