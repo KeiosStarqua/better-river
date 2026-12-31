@@ -30,7 +30,7 @@ env:
 
 jobs:
   e2e:
-    name: Playwright E2E (Freenet ${{ env.FREENET_VERSION }})
+    name: Playwright E2E
     runs-on: ubuntu-latest
     timeout-minutes: 40
     defaults:
@@ -119,7 +119,7 @@ jobs:
           # The suite's global setup checks this production-contract URL on the
           # node, and /discover needs the real Atlas index; wait for the node to
           # serve it after joining the network.
-          for i in $(seq 1 90); do
+          for _ in $(seq 1 90); do
             code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 \
               'http://127.0.0.1:7509/v1/contract/web/HY5wV8vCmrUbdsDSyyfoUA3P3eiGLi1Wwo2hVVETzQUF/?__sandbox=1' || true)
             if [ "$code" = "200" ]; then
