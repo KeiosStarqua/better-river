@@ -21,7 +21,7 @@ jobs:
     # Never a GitHub *larger* runner or paid third-party runner.
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
       with:
         submodules: recursive
 
