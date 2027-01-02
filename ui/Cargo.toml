@@ -148,7 +148,7 @@ chrono = "0.4"
 freenet-migrate-build = "0.2"
 # Reads ../pointer-records.toml so the UI knows which pointer generation it was
 # built as (freenet/river#580). Already in the lockfile via common/.
-toml = "0.8"
+toml = "1.1"
 
 [dev-dependencies]
 # The types the native app reads and adds stored rooms with, and encodes
