@@ -138,7 +138,7 @@ river-discover = { path = "../discover" }
 
 futures = "0.3.30"
 futures-timer = "3.0.3"
-qrcode = { version = "0.14", default-features = false }
+qrcode = { version = "0.15", default-features = false }
 
 # Add this section for the build script
 [build-dependencies]
